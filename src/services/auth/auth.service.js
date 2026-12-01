@@ -60,7 +60,7 @@ const refresh = async (refresh_token) => {
   );
 
   //check if user exists
-  const user = await User.findOne({ where: { id: user_id } });
+  const user = await User.findOne({ where: { user_id } });
   if (user == null) return CustomErrorHandler.unAuthorized("No user found");
 
   //generate new tokens

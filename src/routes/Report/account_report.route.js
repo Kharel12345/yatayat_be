@@ -27,4 +27,16 @@ router
     dashboardReport.getDashboardReport
   );
 
+router
+  .route("/getdashboarddetails")
+  .get(auth, dashboardReport.getDashboardReportDetails);
+
+router
+  .route("/getdashboardledgers")
+  .get(auth, dashboardReport.searchDashboardLedgers);
+
+router
+  .route("/getdashboardledgerdetails")
+  .get(auth, dashboardReport.getDashboardLedgerDetails);
+
 module.exports = router;

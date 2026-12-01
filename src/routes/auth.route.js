@@ -5,6 +5,7 @@ const { validateLogin, validateToken, validatePasswordChange } = require('../mid
 const auth = require('../middlewares/auth')
 
 router.route('/login').post(validateLogin, authControllers.login);
+router.route('/refresh').post(validateToken, authControllers.refresh);
 router.route('/logout').post(auth, authControllers.logout)
 router.route('/getuserdetails').get(auth, authControllers.getUserDetails)
 router.route('/me').get(auth, authControllers.getUserDetailsById);

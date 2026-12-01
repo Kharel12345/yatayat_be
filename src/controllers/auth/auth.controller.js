@@ -47,14 +47,21 @@ const login = asyncHandler(async (req, res, next) => {
 
     res.status(200).json({
         status: true,
-        message: 'Logged in successfully!!!'
+        message: 'Logged in successfully!!!',
+        data: {
+            access_token,
+            refresh_token,
+            token_type: 'Bearer'
+        }
     });
 })
 
 const logout = asyncHandler(async (req, res, next) => {
 
-    const refreshToken = req.cookies.refresh_token;
-    await authServices.logout(refreshToken);
+    const refreshToken = req.cookies.refresh_token || req.body?.refresh_token;
+    if (refreshToken) {
+        await authServices.logout(refreshToken);
+    }
 
     //clear cookies from browser
     res.cookie('refresh_token', '', {
@@ -69,7 +76,7 @@ const logout = asyncHandler(async (req, res, next) => {
         expires: new Date(0),
     });
 
-    logger.info(`Username: ${req.user.username} logged out successfully`);
+    logger.info(`Username: ${req.user?.username} logged out successfully`);
 
     return res.status(200).json({
         status: true,
@@ -80,7 +87,35 @@ const logout = asyncHandler(async (req, res, next) => {
 const refresh = asyncHandler(async (req, res, next) => {
     const { refresh_token } = req.body
     const result = await authServices.refresh(refresh_token)
-    return res.status(200).json(result)
+
+    if (result instanceof Error) {
+        return next(result)
+    }
+
+    // Keep web cookie flow working when refresh is called from browser clients.
+    if (req.cookies?.refresh_token) {
+        res.cookie('refresh_token', result.refresh_token, {
+            httpOnly: true,
+            secure: false,
+            maxAge: COOKIE_EXPIRY,
+        });
+
+        res.cookie('access_token', result.access_token, {
+            httpOnly: false,
+            secure: false,
+            maxAge: COOKIE_EXPIRY,
+        });
+    }
+
+    return res.status(200).json({
+        status: true,
+        message: 'Token refreshed successfully',
+        data: {
+            access_token: result.access_token,
+            refresh_token: result.refresh_token,
+            token_type: 'Bearer'
+        }
+    })
 })
 
 const getUserDetails = asyncHandler(async (req, res, next) => {

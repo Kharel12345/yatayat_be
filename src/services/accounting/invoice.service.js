@@ -225,7 +225,10 @@ const createInvoice = async (invoiceData) => {
     }
 
     /** ---------------------- DIRECT BANK TRANSFER ---------------------- **/
-    if (payment_method.toUpperCase() === "DIRECT BANK TRANSFER") {
+    if (["ONLINE", "BANK_TRANSFER", "DIRECT BANK TRANSFER"].includes(payment_method.toUpperCase())) {
+      if (!bank_id) {
+        throw new ValidationError("bank_id is required for bank/online payments");
+      }
       // Sales ledger credit
       await AccountingTransactionDetail.create(
         {

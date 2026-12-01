@@ -1,57 +1,71 @@
-const Invoice = require("../../../models/accounting/invoice.model");
-const Vehicle = require("../../../models/master/vehicle.model");
-const BillingTitleInfo = require("../../../models/master/billing_title.model");
-const { Op } = require("sequelize");
+const sequelize = require("../../../config/database");
+
+const formatDate = (value) => {
+  if (!value) return "N/A";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toISOString().split("T")[0];
+};
 
 const getVehicleExpiryReport = async (toDate) => {
   try {
+    // Use latest active invoice per vehicle. A vehicle is expired only when its
+    // latest expiry is <= toDate, preventing renewed vehicles from appearing.
+    const [rows] = await sequelize.query(
+      `
+      SELECT
+        i.id,
+        i.vehicle_id,
+        i.expiry_date,
+        i.expire_date_bs,
+        i.invoice_date,
+        i.invoice_date_bs,
+        i.invoice_number,
+        i.status,
+        i.rate,
+        i.total_amount,
+        v.vehicleNo,
+        v.ownerName,
+        v.address,
+        v.panNo,
+        v.membershipNo,
+        bt.billing_title
+      FROM invoices i
+      INNER JOIN (
+        SELECT vehicle_id, MAX(expiry_date) AS max_expiry
+        FROM invoices
+        WHERE status = 1
+          AND expiry_date IS NOT NULL
+        GROUP BY vehicle_id
+        HAVING MAX(expiry_date) <= :toDate
+      ) latest ON latest.vehicle_id = i.vehicle_id AND latest.max_expiry = i.expiry_date
+      INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
+      LEFT JOIN billing_title_info bt ON bt.billing_title_id = i.billing_title_id
+      WHERE i.status = 1
+      ORDER BY i.expiry_date ASC, v.vehicleNo ASC
+      `,
+      {
+        replacements: { toDate: `${toDate} 23:59:59` },
+      }
+    );
 
-    // Convert YYYY-MM-DD string → Date object
-    const dateObj = new Date(`${toDate}T23:59:59`); // include the whole day
-
-    const result = await Invoice.findAll({
-      where: {
-        status: 1,
-        expiry_date: {
-          [Op.lte]: dateObj, // all expiry_date <= toDate end of day
-        },
-      },
-      include: [
-        { model: Vehicle, as: "vehicleInfo" },
-        { model: BillingTitleInfo, as: "billingInfo" },
-      ],
-      order: [["expiry_date", "ASC"]],
-      group: ["vehicle_id"],
-    });
-
-    const transformedData = result.map((invoice) => {
-      const vehicle = invoice.vehicleInfo;
-      const billing = invoice.billingInfo;
-
-      return {
-        key: invoice.id,
-        vehicleNo: vehicle?.vehicleNo || "N/A",
-        ownerName: vehicle?.ownerName || "N/A",
-        address: vehicle?.address || "N/A",
-        panNo: vehicle?.panNo || "N/A",
-        membershipNo: vehicle?.membershipNo || "N/A",
-        expiryDate: invoice.expiry_date
-          ? invoice.expiry_date.toISOString().split("T")[0]
-          : "N/A",
-        expiryDateBS: invoice.expire_date_bs || "N/A",
-        lastRenewDate: invoice.invoice_date
-          ? invoice.invoice_date.toISOString().split("T")[0]
-          : "N/A",
-        lastRenewDateBS: invoice.invoice_date_bs || "N/A",
-        billingTitle: billing?.billing_title || "N/A",
-        invoiceNumber: invoice.invoice_number || "N/A",
-        status: invoice.status,
-        rate: invoice.rate || 0,
-        totalAmount: invoice.total_amount || 0,
-      };
-    });
-
-    return transformedData;
+    return rows.map((row) => ({
+      key: row.id,
+      vehicleNo: row.vehicleNo || "N/A",
+      ownerName: row.ownerName || "N/A",
+      address: row.address || "N/A",
+      panNo: row.panNo || "N/A",
+      membershipNo: row.membershipNo || "N/A",
+      expiryDate: formatDate(row.expiry_date),
+      expiryDateBS: row.expire_date_bs || "N/A",
+      lastRenewDate: formatDate(row.invoice_date),
+      lastRenewDateBS: row.invoice_date_bs || "N/A",
+      billingTitle: row.billing_title || "N/A",
+      invoiceNumber: row.invoice_number || "N/A",
+      status: row.status,
+      rate: row.rate || 0,
+      totalAmount: row.total_amount || 0,
+    }));
   } catch (error) {
     console.error("Error fetching vehicle expiry report:", error);
     throw new Error("Failed to fetch vehicle expiry report");
