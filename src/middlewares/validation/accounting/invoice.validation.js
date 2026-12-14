@@ -1,7 +1,7 @@
 const Joi = require("joi");
 
 const createInvoiceSchema = Joi.object({
-  receipt_no: Joi.string().max(500).optional().messages({
+  receipt_no: Joi.string().max(500).allow("").optional().messages({
     "string.base": "Remarks must be a string",
     "string.max": "Remarks cannot exceed 500 characters",
   }),
@@ -11,12 +11,11 @@ const createInvoiceSchema = Joi.object({
     "number.positive": "Vehicle ID must be a positive number",
     "any.required": "Vehicle ID is required",
   }),
-    amount: Joi.number().integer().positive().required().messages({
-    "number.base": "Billing Title ID must be a number",
-    "number.integer": "Billing Title ID must be an integer",
-    "number.positive": "Billing Title ID must be a positive number",
-    "any.required": "Billing Title ID is required",
-  }),
+    amount: Joi.number().positive().required().messages({
+  "number.base": "Amount must be a number",
+  "number.positive": "Amount must be a positive number",
+  "any.required": "Amount is required",
+}),
   billing_title_id: Joi.number().integer().positive().required().messages({
     "number.base": "Billing Title ID must be a number",
     "number.integer": "Billing Title ID must be an integer",
@@ -31,7 +30,7 @@ const createInvoiceSchema = Joi.object({
       "any.only":
         "Payment mode must be one of: cash, card, bank_transfer, online, cheque",
     }),
-  remarks: Joi.string().max(500).optional().messages({
+  remarks: Joi.string().max(500).allow("").optional().messages({
     "string.base": "Remarks must be a string",
     "string.max": "Remarks cannot exceed 500 characters",
   }),
@@ -54,7 +53,7 @@ const createInvoiceSchema = Joi.object({
     "number.integer": "Bank ID must be an integer",
     "number.positive": "Bank ID must be a positive number",
   }),
-  qrRemarks: Joi.string().max(500).optional().messages({
+  qrRemarks: Joi.string().max(500).allow("").optional().messages({
     "string.base": "Remarks must be a string",
     "string.max": "Remarks cannot exceed 500 characters",
   }),
@@ -69,18 +68,29 @@ const createInvoiceSchema = Joi.object({
     "number.integer": "Branch ID must be an integer",
     "number.positive": "Branch ID must be a positive number",
     "any.required": "Branch ID is required",
-  })
+  }),
+  //discount part
+  discount: Joi.number().min(0).optional().messages({
+  "number.base": "Discount must be a number",
+  "number.min": "Discount cannot be negative",
+}),
 });
 
 const updateInvoiceSchema = Joi.object({
-  // Existing fields
-  status: Joi.string()
-    .valid("pending", "paid", "overdue", "cancelled")
-    .optional()
-    .messages({
-      "string.base": "Status must be a string",
-      "any.only": "Status must be one of: pending, paid, overdue, cancelled",
-    }),
+  // Allow id — frontend includes it in the PUT body
+  id: Joi.number().integer().positive().optional().messages({
+    "number.base": "ID must be a number",
+    "number.integer": "ID must be an integer",
+    "number.positive": "ID must be a positive number",
+  }),
+
+  // Fixed: match createInvoiceSchema's numeric 0/1 status
+  // (frontend sends status: 1 or 0, not a string like "paid")
+  status: Joi.number().valid(0, 1).optional().messages({
+    "number.base": "Status must be a number",
+    "any.only": "Status must be either 0 (Inactive) or 1 (Active)",
+  }),
+
   payment_mode: Joi.string()
     .valid("cash", "credit", "bank_transfer", "online", "cheque")
     .optional()
@@ -92,7 +102,7 @@ const updateInvoiceSchema = Joi.object({
   payment_date: Joi.date().optional().messages({
     "date.base": "Payment date must be a valid date",
   }),
-  remarks: Joi.string().max(500).optional().messages({
+  remarks: Joi.string().max(500).allow("").optional().messages({
     "string.base": "Remarks must be a string",
     "string.max": "Remarks cannot exceed 500 characters",
   }),
@@ -132,9 +142,15 @@ const updateInvoiceSchema = Joi.object({
       "number.positive": "Bank ID must be a positive number",
       "any.required": "Bank ID is required for bank/online payments",
     }),
-    otherwise: Joi.number().integer().positive().optional(),
+    otherwise: Joi.number().integer().positive().allow(null).optional(),
   }),
-  receipt_no: Joi.string().max(500).optional().messages({
+
+  qrRemarks: Joi.string().max(500).allow("").optional().messages({
+    "string.base": "QR Remarks must be a string",
+    "string.max": "QR Remarks cannot exceed 500 characters",
+  }),
+
+  receipt_no: Joi.string().max(500).allow("").optional().messages({
     "string.base": "Receipt number must be a string",
     "string.max": "Receipt number cannot exceed 500 characters",
   }),
@@ -148,8 +164,12 @@ const updateInvoiceSchema = Joi.object({
     "number.integer": "Branch ID must be an integer",
     "number.positive": "Branch ID must be a positive number",
   }),
+  //discount part
+  discount: Joi.number().min(0).optional().messages({
+    "number.base": "Discount must be a number",
+    "number.min": "Discount cannot be negative",
+  }),
 }).min(1);
-
 const getInvoicesSchema = Joi.object({
   page: Joi.number().integer().positive().optional().default(1).messages({
     "number.base": "Page must be a number",
@@ -159,7 +179,7 @@ const getInvoicesSchema = Joi.object({
   limit: Joi.number()
     .integer()
     .positive()
-    .max(100)
+    
     .optional()
     .default(10)
     .messages({

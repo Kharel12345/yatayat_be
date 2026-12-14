@@ -23,6 +23,11 @@ const AccountingTransactionDetail = require("../../../models/accounting/accounti
 const LedgerInfo = require("../../../models/accounting/ledger.model");
 const IndexInfo = require("../../../models/master/index_info.model");
 
+//for sms
+const MessageSetting = require("../../../models/master/message_setting.model");
+const { renderTemplate } = require("../../utils/renderTemplete");
+const { sendSMS, sendTemplatedSMS } = require("../accounting/sms.service");
+
 const createInvoice = async (invoiceData) => {
   const transaction = await sequelize.transaction();
 
@@ -36,11 +41,12 @@ const createInvoice = async (invoiceData) => {
       receipt_no,
       expiry_date_bs,
       amount,
+      discount,
       status,
       transaction_id,
       cash_ledger_id,
       sales_ledger_id,
-      functional_year_id, //renew mapping title
+      functional_year_id,
       bank_id,
       branch_id,
       created_by,
@@ -50,29 +56,44 @@ const createInvoice = async (invoiceData) => {
     const invoice_date = nepaliCalendar.BSToADConvert(bill_date_bs);
     const expire_date = nepaliCalendar.BSToADConvert(expiry_date_bs);
 
-    // Check if vehicle exists
     const vehicle = await Vehicle.findByPk(vehicle_id, { status: 1 });
     if (!vehicle) {
       throw new NotFoundError("Vehicle not found");
     }
     const vechile_ledger_id = vehicle.ledgerId;
 
-    // Check if billing title exists
     const billingTitle = await BillingTitleInfo.findByPk(billing_title_id, {
       status: 1,
     });
     if (!billingTitle) {
       throw new NotFoundError("Billing title not found");
     }
+
+    // --- discount calculation (fixed amount) ---
+    const grossAmount = parseFloat(amount) || 0;
+    const discountAmount = parseFloat(discount) || 0;
+
+    if (discountAmount < 0) {
+      throw new ValidationError("Discount cannot be negative");
+    }
+    if (discountAmount > grossAmount) {
+      throw new ValidationError(
+        `Discount amount (₹${discountAmount.toFixed(2)}) cannot exceed the total amount (₹${grossAmount.toFixed(2)}). Please enter a smaller discount.`
+      );
+    }
+
+    const netAmount = +(grossAmount - discountAmount).toFixed(2);
+
     const narration = "test vechole";
 
-    // Create invoice
     const invoice = await Invoice.create(
       {
-        invoice_number: `INV-${Date.now()}`,
+        invoice_number: receipt_no,
         vehicle_id,
         billing_title_id,
-        rate: amount,
+        rate: grossAmount,
+        discount_amount: discountAmount,
+        total_amount: netAmount,
         expiry_date: expire_date,
         payment_mode: payment_method.toLowerCase(),
         remarks,
@@ -80,22 +101,20 @@ const createInvoice = async (invoiceData) => {
         invoice_date_bs: bill_date_bs,
         expire_date_bs: expiry_date_bs,
         receipt_no,
-        total_amount: amount,
         status: status,
       },
-      { transaction }
+      { transaction },
     );
 
     const tableId = invoice.id;
 
     if (payment_method.toUpperCase() === "CASH") {
-      // Cash in hand ledger (Debit)
       await accounting_transaction_detailModel.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: cash_ledger_id,
           credit: 0.0,
-          debit: amount,
+          debit: netAmount,
           table_id: tableId,
           transaction_id,
           voucher_date_ad: invoice_date,
@@ -107,15 +126,14 @@ const createInvoice = async (invoiceData) => {
           narration: `Cash Paid By ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
 
-      // Sales ledger (Credit - without VAT)
       await accounting_transaction_detailModel.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: sales_ledger_id,
-          credit: amount, //grand_total_amount - vat_amount
+          credit: netAmount,
           debit: 0.0,
           table_id: tableId,
           transaction_id,
@@ -128,42 +146,16 @@ const createInvoice = async (invoiceData) => {
           narration: `Cash Paid By ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
-
-      // VAT payable ledger
-      // if (vat_amount > 0) {
-      //   await AccountingTransactionDetail.create(
-      //     {
-      //       comes_from: "SALES ENTRY",
-      //       ledger_id: process.env.VAT_LEDGER_ID, // Ensure vat_payable_ledger_id is mapped properly
-      //       credit: vat_amount,
-      //       debit: 0.0,
-      //       table_id: salesId,
-      //       transaction_id,
-      //       voucher_date_ad: invoice_date,
-      //       voucher_date_bs: bill_date_bs,
-      //       voucher_number: receipt_no,
-      //       voucher_type: "Sales Voucher",
-      //       functional_year_id,
-      //       branch_id,
-      //       narration: `Cash Paid By ${narration}`,
-      //       created_by,
-      //     },
-      //     { transaction }
-      //   );
-      // }
     }
 
-    /** ---------------------- CREDIT ---------------------- **/
     if (payment_method.toUpperCase() === "CREDIT") {
-      // Sales ledger credit
-
       await AccountingTransactionDetail.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: sales_ledger_id,
-          credit: amount, // - vat_amount,
+          credit: netAmount,
           debit: 0.0,
           table_id: tableId,
           transaction_id,
@@ -176,16 +168,15 @@ const createInvoice = async (invoiceData) => {
           narration: `Credit Sales ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
 
-      // Party ledger debit
       await AccountingTransactionDetail.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: vechile_ledger_id,
           credit: 0.0,
-          debit: amount,
+          debit: netAmount,
           table_id: tableId,
           transaction_id,
           voucher_date_ad: invoice_date,
@@ -197,44 +188,19 @@ const createInvoice = async (invoiceData) => {
           narration: `Credit Sales ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
-
-      // VAT payable
-      // if (vat_amount > 0) {
-      //   await AccountingTransactionDetail.create(
-      //     {
-      //       comes_from: "SALES ENTRY",
-      //       ledger_id: process.env.VAT_LEDGER_ID,
-      //       credit: vat_amount,
-      //       debit: 0.0,
-      //       table_id: salesId,
-      //       transaction_id,
-      //       voucher_date_ad: invoice_date_ad,
-      //       voucher_date_bs: invoice_date_bs,
-      //       voucher_number: receipt_no,
-      //       voucher_type: "Sales Voucher",
-      //       functional_year_id,
-      //       branch_id,
-      //       narration: `Credit Sales ${narration}`,
-      //       created_by,
-      //     },
-      //     { transaction }
-      //   );
-      // }
     }
 
-    /** ---------------------- DIRECT BANK TRANSFER ---------------------- **/
     if (["ONLINE", "BANK_TRANSFER", "DIRECT BANK TRANSFER"].includes(payment_method.toUpperCase())) {
       if (!bank_id) {
         throw new ValidationError("bank_id is required for bank/online payments");
       }
-      // Sales ledger credit
       await AccountingTransactionDetail.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: sales_ledger_id,
-          credit: amount, //rand_total_amount - vat_amount
+          credit: netAmount,
           debit: 0.0,
           table_id: tableId,
           transaction_id,
@@ -247,16 +213,15 @@ const createInvoice = async (invoiceData) => {
           narration: `Direct Bank Transfer Invoice ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
 
-      // Bank ledger debit
       await AccountingTransactionDetail.create(
         {
           comes_from: "SALES ENTRY",
           ledger_id: bank_id,
           credit: 0.0,
-          debit: amount,
+          debit: netAmount,
           table_id: tableId,
           transaction_id,
           voucher_date_ad: invoice_date,
@@ -268,32 +233,10 @@ const createInvoice = async (invoiceData) => {
           narration: `Direct Bank Transfer Sales ${narration}`,
           created_by,
         },
-        { transaction }
+        { transaction },
       );
-
-      // VAT payable ledger
-      // if (vat_amount > 0) {
-      //   await AccountingTransactionDetail.create(
-      //     {
-      //       comes_from: "SALES ENTRY",
-      //       ledger_id: process.env.VAT_LEDGER_ID,
-      //       credit: vat_amount,
-      //       debit: 0.0,
-      //       table_id: salesId,
-      //       transaction_id,
-      //       voucher_date_ad: invoice_date_ad,
-      //       voucher_date_bs: invoice_date_bs,
-      //       voucher_number: receipt_no,
-      //       voucher_type: "Sales Voucher",
-      //       functional_year_id,
-      //       branch_id,
-      //       narration: `Direct Bank Transfer Sales ${narration}`,
-      //       created_by,
-      //     },
-      //     { transaction }
-      //   );
-      // }
     }
+
     await IndexInfo.update(
       { max_id: transaction_id },
       {
@@ -301,7 +244,7 @@ const createInvoice = async (invoiceData) => {
           index_code: "transaction_id",
           functional_year_id: functional_year_id,
         },
-      }
+      },
     );
 
     await IndexInfo.update(
@@ -311,14 +254,43 @@ const createInvoice = async (invoiceData) => {
           index_code: "receipt_no",
           functional_year_id: functional_year_id,
         },
-      }
+      },
     );
 
     await transaction.commit();
+
+    (async () => {
+      try {
+        await sendTemplatedSMS(vehicle.contact, "invoice", {
+          CustomerName: vehicle.ownerName,
+          BillingTitle: billingTitle.billing_title,
+          VehicleNumber: vehicle.vehicleNo,
+          Amount: invoice.total_amount,
+          ExpireDate: invoice.expire_date_bs,
+        });
+      } catch (smsErr) {
+        console.error(
+          `Invoice ${invoice.id} created but SMS failed:`,
+          smsErr.message,
+        );
+      }
+    })();
+
     return invoice;
   } catch (error) {
     await transaction.rollback();
-    throw error;
+    
+    // Better error messages for common issues
+    if (error.name === "ValidationError" || error.name === "SequelizeValidationError") {
+      throw new ValidationError(error.message);
+    }
+    
+    if (error.name === "NotFoundError") {
+      throw new NotFoundError(error.message);
+    }
+    
+    // For any other error, provide a clear message
+    throw new Error(`Failed to create invoice: ${error.message}`);
   }
 };
 
@@ -417,6 +389,7 @@ const updateInvoice = async (id, updateData) => {
       vehicle_id,
       billing_title_id,
       amount,
+      discount,               
       bill_date_bs,
       expiry_date_bs,
       payment_method,
@@ -461,15 +434,47 @@ const updateInvoice = async (id, updateData) => {
       newExpiryDate = np.BSToADConvert(expiry_date_bs);
     }
 
+    // CALCULATE NET AMOUNT WITH DISCOUNT
+    const grossAmount =
+      amount !== undefined && amount !== ""
+        ? parseFloat(amount)
+        : parseFloat(invoice.rate || 0);
+    const rawDiscount =
+      discount !== undefined && discount !== null && discount !== ""
+        ? parseFloat(discount)
+        : parseFloat(invoice.discount_amount || 0);
+    const discountAmount = isNaN(rawDiscount) ? 0 : rawDiscount;
+    if (isNaN(grossAmount)) {
+      throw new ValidationError("Amount must be a valid number");
+    }
+    
+    // Validate discount
+    if (discountAmount < 0) {
+      throw new ValidationError("Discount cannot be negative");
+    }
+    if (discountAmount > grossAmount) {
+      throw new ValidationError(
+        `Discount amount (₹${discountAmount.toFixed(2)}) cannot exceed the total amount (₹${grossAmount.toFixed(2)})`
+      );
+    }
+    
+    const netAmount = +(grossAmount - discountAmount).toFixed(2);
+
     // Determine payment method/mode changes
-    const newPaymentMethod = (payment_method || invoice.payment_mode || payment_mode || "").toString().toLowerCase();
+    const newPaymentMethod = (
+      payment_method ||
+      invoice.payment_mode ||
+      payment_mode ||
+      ""
+    )
+      .toString()
+      .toLowerCase();
     const effectivePaymentMode = newPaymentMethod || invoice.payment_mode;
 
     // Update accounting entries for this invoice (comes_from = 'SALES ENTRY')
     const entries = await AccountingTransactionDetail.findAll({
       where: { comes_from: "SALES ENTRY", table_id: id },
       transaction,
-      lock: transaction.LOCK.UPDATE,
     });
 
     if (!entries || entries.length < 2) {
@@ -480,47 +485,66 @@ const updateInvoice = async (id, updateData) => {
       const debitRow = entries.find((e) => parseFloat(e.debit) > 0);
       const creditRow = entries.find((e) => parseFloat(e.credit) > 0);
 
-      const voucherNumber = receipt_no || debitRow?.voucher_number || creditRow?.voucher_number || invoice.receipt_no;
-      const voucherType = debitRow?.voucher_type || creditRow?.voucher_type || "Renew Voucher";
+      const voucherNumber =
+        receipt_no ||
+        debitRow?.voucher_number ||
+        creditRow?.voucher_number ||
+        invoice.receipt_no;
+      const voucherType =
+        debitRow?.voucher_type || creditRow?.voucher_type || "Renew Voucher";
 
       // Recompute ledgers based on payment mode
       let debitLedgerId = debitRow?.ledger_id;
       let creditLedgerId = creditRow?.ledger_id;
 
       // Resolve sales ledger mapping
-      const salesMap = await LedgerInfo.findOne({ where: { status: 1, ledgername: { [Op.like]: "%Sales%" } } });
+      const salesMap = await LedgerInfo.findOne({
+        where: { status: 1, ledgername: { [Op.like]: "%Sales%" } },
+      });
       const salesLedgerId = salesMap?.id;
 
-      const amountVal = amount !== undefined ? amount : Number(invoice.total_amount);
-      const functionalYearId = functional_year_id || debitRow?.functional_year_id || invoice.functional_year_id;
+      const functionalYearId =
+        functional_year_id ||
+        debitRow?.functional_year_id ||
+        invoice.functional_year_id;
       const branchId = branch_id || debitRow?.branch_id || invoice.branch_id;
 
       if (effectivePaymentMode === "cash") {
         // Debit: Cash in Hand, Credit: Sales
         const { ledgerServices } = require("./index");
-        const cashLedgerData = await ledgerServices.getAssociatedLedgerId("Cash in Hand");
-        if (!cashLedgerData?.ledger_id) throw new ValidationError("Ledger mapping for 'Cash in Hand' is missing.");
+        const cashLedgerData =
+          await ledgerServices.getAssociatedLedgerId("Cash in Hand");
+        if (!cashLedgerData?.ledger_id)
+          throw new ValidationError(
+            "Ledger mapping for 'Cash in Hand' is missing.",
+          );
         debitLedgerId = cashLedgerData.ledger_id;
         creditLedgerId = salesLedgerId || creditLedgerId;
       } else if (effectivePaymentMode === "credit") {
         // Debit: Party (vehicle ledger), Credit: Sales
         debitLedgerId = vehicle.ledgerId;
         creditLedgerId = salesLedgerId || creditLedgerId;
-      } else if (effectivePaymentMode === "bank_transfer" || effectivePaymentMode === "online" || effectivePaymentMode === "direct bank transfer") {
+      } else if (
+        effectivePaymentMode === "bank_transfer" ||
+        effectivePaymentMode === "online" ||
+        effectivePaymentMode === "direct bank transfer"
+      ) {
         // Debit: Bank, Credit: Sales
         if (!bank_id && !(debitRow && parseFloat(debitRow.debit) > 0)) {
-          throw new ValidationError("bank_id is required for bank/online payments");
+          throw new ValidationError(
+            "bank_id is required for bank/online payments",
+          );
         }
         debitLedgerId = bank_id || debitRow.ledger_id;
         creditLedgerId = salesLedgerId || creditLedgerId;
       }
 
-      // Update entries
+      // UPDATE ENTRIES WITH NET AMOUNT (after discount)
       if (debitRow) {
         await debitRow.update(
           {
             ledger_id: debitLedgerId,
-            debit: amountVal,
+            debit: netAmount,        // FIXED: Using netAmount
             credit: 0.0,
             voucher_date_ad: newInvoiceDate,
             voucher_date_bs: newInvoiceDateBs,
@@ -531,7 +555,7 @@ const updateInvoice = async (id, updateData) => {
             narration: `Renew invoice for vehicle ${newVehicleId}`,
             updated_at: new Date(),
           },
-          { transaction }
+          { transaction },
         );
       }
 
@@ -539,7 +563,7 @@ const updateInvoice = async (id, updateData) => {
         await creditRow.update(
           {
             ledger_id: creditLedgerId,
-            credit: amountVal,
+            credit: netAmount,        
             debit: 0.0,
             voucher_date_ad: newInvoiceDate,
             voucher_date_bs: newInvoiceDateBs,
@@ -550,18 +574,19 @@ const updateInvoice = async (id, updateData) => {
             narration: `Renew invoice for vehicle ${newVehicleId}`,
             updated_at: new Date(),
           },
-          { transaction }
+          { transaction },
         );
       }
     }
 
-    // Update main invoice
+    // UPDATE MAIN INVOICE WITH BOTH GROSS AND DISCOUNT
     await invoice.update(
       {
         vehicle_id: newVehicleId,
         billing_title_id: billing_title_id || invoice.billing_title_id,
-        rate: amount !== undefined ? amount : invoice.rate,
-        total_amount: amount !== undefined ? amount : invoice.total_amount,
+        rate: grossAmount,                    // Store gross amount
+        discount_amount: discountAmount,      // Store discount
+        total_amount: netAmount,              // Store net amount
         invoice_date: newInvoiceDate,
         invoice_date_bs: newInvoiceDateBs,
         expiry_date: newExpiryDate,
@@ -570,11 +595,12 @@ const updateInvoice = async (id, updateData) => {
         bank_id: bank_id !== undefined ? bank_id : invoice.bank_id,
         receipt_no: receipt_no || invoice.receipt_no,
         status: status !== undefined ? status : invoice.status,
-        payment_date: payment_date !== undefined ? payment_date : invoice.payment_date,
+        payment_date:
+          payment_date !== undefined ? payment_date : invoice.payment_date,
         remarks: remarks !== undefined ? remarks : invoice.remarks,
         updated_at: new Date(),
       },
-      { transaction }
+      { transaction },
     );
 
     await transaction.commit();
@@ -585,6 +611,7 @@ const updateInvoice = async (id, updateData) => {
   } catch (error) {
     await transaction.rollback();
     if (error instanceof NotFoundError) throw error;
+    if (error instanceof ValidationError) throw error;
     throw new DatabaseError("Error updating invoice", error);
   }
 };
@@ -682,7 +709,7 @@ const getDashboardStats = async () => {
           [Op.gte]: new Date(
             new Date().getFullYear(),
             new Date().getMonth(),
-            1
+            1,
           ),
         },
       },
