@@ -685,10 +685,12 @@ const getRenewalReminders = async (days = 7, filters = {}) => {
     if (billing_title_id) {
       where.billing_title_id = billing_title_id;
     }
+
+    const vehicleWhere = { status: 1 };
     if (branchId) {
-      where.branch_id = branchId;
+      vehicleWhere.branchId = branchId;
     } else if (Array.isArray(branchIds) && branchIds.length > 0) {
-      where.branch_id = { [Op.in]: branchIds };
+      vehicleWhere.branchId = { [Op.in]: branchIds };
     }
 
     const billingInclude = {
@@ -706,7 +708,7 @@ const getRenewalReminders = async (days = 7, filters = {}) => {
         {
           model: Vehicle,
           as: "vehicleInfo",
-          where: { status: 1 },
+          where: vehicleWhere,
           required: true,
         },
         billingInclude,

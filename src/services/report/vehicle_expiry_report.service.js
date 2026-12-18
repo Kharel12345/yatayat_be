@@ -26,10 +26,10 @@ const getVehicleExpiryReport = async (toDate, filters = {}) => {
     }
 
     if (branchId) {
-      conditions.push("i.branch_id = :branchId");
+      conditions.push("v.branchId = :branchId");
       replacements.branchId = branchId;
     } else if (Array.isArray(branchIds) && branchIds.length > 0) {
-      conditions.push("i.branch_id IN (:branchIds)");
+      conditions.push("v.branchId IN (:branchIds)");
       replacements.branchIds = branchIds;
     }
 
@@ -42,7 +42,7 @@ const getVehicleExpiryReport = async (toDate, filters = {}) => {
       SELECT
         i.id,
         i.vehicle_id,
-        i.branch_id,
+        v.branchId AS branch_id,
         i.expiry_date,
         i.expire_date_bs,
         i.invoice_date,
