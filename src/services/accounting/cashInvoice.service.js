@@ -237,6 +237,7 @@ const getAllCashInvoices = async (filters = {}) => {
       payment_method = "",
       status = 1,
       branch_id,
+      branch_ids,
       functional_year_id,
     } = filters;
 
@@ -260,6 +261,8 @@ const getAllCashInvoices = async (filters = {}) => {
     // Add branch filter
     if (branch_id) {
       whereClause.branch_id = branch_id;
+    } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
+      whereClause.branch_id = { [Op.in]: branch_ids };
     }
 
     // Add functional year filter

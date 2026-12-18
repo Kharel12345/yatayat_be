@@ -6,6 +6,7 @@ const {
   getRenewalRemindersSchema,
   validateUpdatePaymentStatus,
 } = require("../../middlewares/validation/accounting/invoice.validation");
+const { resolveBranchScope } = require("../../utils/branchScope");
 const {
   invoiceServices,
   ledgerServices,
@@ -191,7 +192,13 @@ const getRenewalReminders = async (req, res, next) => {
       throw new ValidationError(error.details[0].message);
     }
 
-    const invoices = await invoiceServices.getRenewalReminders(req.query.days);
+    const scope = await resolveBranchScope(req, value.branch_id);
+    const invoices = await invoiceServices.getRenewalReminders(value.days, {
+      billingTitle: value.billingTitle || value.billing_title || undefined,
+      billing_title_id: value.billing_title_id,
+      branchId: scope.branchId,
+      branchIds: scope.branchIds,
+    });
 
     return res.json({
       success: true,
@@ -202,6 +209,9 @@ const getRenewalReminders = async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
   }
 };

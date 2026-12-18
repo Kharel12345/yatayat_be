@@ -7,8 +7,34 @@ const formatDate = (value) => {
   return date.toISOString().split("T")[0];
 };
 
-const getVehicleExpiryReport = async (toDate) => {
+const getVehicleExpiryReport = async (toDate, filters = {}) => {
   try {
+    const { billingTitle, billing_title_id, branchId, branchIds } = filters;
+    const conditions = [
+      "i.status = 1",
+      "i.expiry_date IS NOT NULL",
+      "v.status = 1",
+    ];
+    const replacements = { toDate: `${toDate} 23:59:59` };
+
+    if (billing_title_id) {
+      conditions.push("i.billing_title_id = :billing_title_id");
+      replacements.billing_title_id = billing_title_id;
+    } else if (billingTitle) {
+      conditions.push("bt.billing_title = :billingTitle");
+      replacements.billingTitle = billingTitle;
+    }
+
+    if (branchId) {
+      conditions.push("i.branch_id = :branchId");
+      replacements.branchId = branchId;
+    } else if (Array.isArray(branchIds) && branchIds.length > 0) {
+      conditions.push("i.branch_id IN (:branchIds)");
+      replacements.branchIds = branchIds;
+    }
+
+    const whereSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+
     // Use latest active invoice per vehicle. A vehicle is expired only when its
     // latest expiry is <= toDate, preventing renewed vehicles from appearing.
     const [rows] = await sequelize.query(
@@ -16,6 +42,7 @@ const getVehicleExpiryReport = async (toDate) => {
       SELECT
         i.id,
         i.vehicle_id,
+        i.branch_id,
         i.expiry_date,
         i.expire_date_bs,
         i.invoice_date,
@@ -41,12 +68,10 @@ const getVehicleExpiryReport = async (toDate) => {
       ) latest ON latest.vehicle_id = i.vehicle_id AND latest.max_expiry = i.expiry_date
       INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
       LEFT JOIN billing_title_info bt ON bt.billing_title_id = i.billing_title_id
-      WHERE i.status = 1
+      ${whereSql}
       ORDER BY i.expiry_date ASC, v.vehicleNo ASC
       `,
-      {
-        replacements: { toDate: `${toDate} 23:59:59` },
-      }
+      { replacements }
     );
 
     return rows.map((row) => ({
@@ -61,6 +86,7 @@ const getVehicleExpiryReport = async (toDate) => {
       lastRenewDate: formatDate(row.invoice_date),
       lastRenewDateBS: row.invoice_date_bs || "N/A",
       billingTitle: row.billing_title || "N/A",
+      branch_id: row.branch_id ?? null,
       invoiceNumber: row.invoice_number || "N/A",
       status: row.status,
       rate: row.rate || 0,

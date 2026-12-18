@@ -656,27 +656,60 @@ const getInvoicesByVehicle = async (vehicleId, filters = {}) => {
 };
 
 // Get renewal reminders
-const getRenewalReminders = async (days = 7) => {
+const getRenewalReminders = async (days = 7, filters = {}) => {
   try {
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + parseInt(days));
+    const startDate = new Date();
+    startDate.setHours(0, 0, 0, 0);
+    const targetDate = new Date(startDate);
+    targetDate.setDate(targetDate.getDate() + parseInt(days, 10));
+    targetDate.setHours(23, 59, 59, 999);
+
+    const { billingTitle, billing_title_id, branchId, branchIds } = filters;
+    const where = {
+      expiry_date: {
+        [Op.between]: [startDate, targetDate],
+      },
+      status: 1,
+      // Only show the vehicle's latest active expiry (exclude renewed/replaced invoices).
+      [Op.and]: [
+        sequelize.literal(`NOT EXISTS (
+            SELECT 1 FROM invoices AS newer
+            WHERE newer.vehicle_id = \`Invoice\`.\`vehicle_id\`
+              AND newer.status = 1
+              AND newer.expiry_date IS NOT NULL
+              AND newer.expiry_date > \`Invoice\`.\`expiry_date\`
+          )`),
+      ],
+    };
+
+    if (billing_title_id) {
+      where.billing_title_id = billing_title_id;
+    }
+    if (branchId) {
+      where.branch_id = branchId;
+    } else if (Array.isArray(branchIds) && branchIds.length > 0) {
+      where.branch_id = { [Op.in]: branchIds };
+    }
+
+    const billingInclude = {
+      model: BillingTitleInfo,
+      as: "billingInfo",
+    };
+    if (!billing_title_id && billingTitle) {
+      billingInclude.where = { billing_title: billingTitle };
+      billingInclude.required = true;
+    }
 
     const invoices = await Invoice.findAll({
-      where: {
-        expiry_date: {
-          [Op.lte]: targetDate,
-        },
-        status: 1,
-      },
+      where,
       include: [
         {
           model: Vehicle,
           as: "vehicleInfo",
+          where: { status: 1 },
+          required: true,
         },
-        {
-          model: BillingTitleInfo,
-          as: "billingInfo",
-        },
+        billingInclude,
       ],
       order: [["expiry_date", "ASC"]],
     });

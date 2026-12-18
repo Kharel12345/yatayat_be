@@ -7,12 +7,29 @@ const {
   updateReceiptSchema,
 } = require("../../middlewares/validation/accounting/receipt.validation");
 const { ValidationError } = require("../../utils/error");
+const { resolveBranchScope } = require("../../utils/branchScope");
+
+const assertBranchAccess = (scope, recordBranchId) => {
+  if (scope.isAdmin) return;
+  const id = Number(recordBranchId);
+  if (scope.branchId && id === Number(scope.branchId)) return;
+  if (Array.isArray(scope.branchIds) && scope.branchIds.includes(id)) return;
+  const err = new Error("You do not have access to this record");
+  err.statusCode = 403;
+  throw err;
+};
 
 const createReceipt = async (req, res, next) => {
   try {
     const { error, value } = createReceiptSchema.validate(req.body);
     if (error) {
       throw new ValidationError(error.details[0].message);
+    }
+    const scope = await resolveBranchScope(req, value.branch_id);
+    if (!scope.isAdmin) {
+      // force assigned branch
+      value.branch_id = scope.branchId || (scope.branchIds && scope.branchIds[0]);
+      if (!value.branch_id) throw Object.assign(new Error("Branch is required"), { statusCode: 400 });
     }
     const payload = {
       ...value,
@@ -28,6 +45,7 @@ const createReceipt = async (req, res, next) => {
     });
   } catch (error) {
     logger.error(`{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`);
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     return next(error);
   }
 };
@@ -38,12 +56,24 @@ const getAllReceipts = async (req, res, next) => {
     if (error) {
       throw new ValidationError(error.details[0].message);
     }
+    const scope = await resolveBranchScope(req, value.branch_id);
+    const filters = { ...value };
+    if (!scope.isAdmin) {
+      if (scope.branchId) {
+        filters.branch_id = scope.branchId;
+        delete filters.branch_ids;
+      } else {
+        delete filters.branch_id;
+        filters.branch_ids = scope.branchIds;
+      }
+    }
 
-    const result = await receiptService.getAllReceipts(value);
+    const result = await receiptService.getAllReceipts(filters);
 
     res.json(SUCCESS_API_FETCH(result, "Receipts fetched successfully"));
   } catch (error) {
     logger.error(`{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`);
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     return next(error);
   }
 };
@@ -60,10 +90,13 @@ const getReceiptById = async (req, res, next) => {
     }
 
     const result = await receiptService.getReceiptById(parseInt(id));
+    const scope = await resolveBranchScope(req);
+    assertBranchAccess(scope, result.branch_id);
 
     res.json(SUCCESS_API_FETCH(result, "Receipt fetched successfully"));
   } catch (error) {
     logger.error(`{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`);
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     return next(error);
   }
 };
@@ -84,11 +117,20 @@ const updateReceipt = async (req, res, next) => {
       throw new ValidationError(error.details[0].message);
     }
 
+    const existing = await receiptService.getReceiptById(parseInt(id));
+    const scope = await resolveBranchScope(req, value.branch_id);
+    assertBranchAccess(scope, existing.branch_id);
+    if (!scope.isAdmin) {
+      // prevent moving record to another branch
+      value.branch_id = existing.branch_id;
+    }
+
     const result = await receiptService.updateReceipt(parseInt(id), value);
 
     res.json(SUCCESS_API_FETCH(result, "Receipt updated successfully"));
   } catch (error) {
     logger.error(`{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`);
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     return next(error);
   }
 };
@@ -104,11 +146,16 @@ const deleteReceipt = async (req, res, next) => {
       });
     }
 
+    const existing = await receiptService.getReceiptById(parseInt(id));
+    const scope = await resolveBranchScope(req);
+    assertBranchAccess(scope, existing.branch_id);
+
     const result = await receiptService.deleteReceipt(parseInt(id));
 
     res.json(SUCCESS_API_FETCH(result, "Receipt deleted successfully"));
   } catch (error) {
     logger.error(`{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`);
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     return next(error);
   }
 };

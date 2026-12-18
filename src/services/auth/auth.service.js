@@ -106,10 +106,53 @@ const getUserDetailsById = async (user_id) => {
         as: "branchInfo",
       },
     ],
-
   });
 
-  return user;
+  if (!user) return user;
+
+  // Return all assigned branches (multi-branch support) while keeping branchInfo for compatibility.
+  const branchAssignments = await UserBranchInfo.findAll({
+    where: { user_id, status: 1 },
+    attributes: ["id", "user_id", "branch_id", "status"],
+  });
+
+  const branchIds = branchAssignments.map((b) => b.branch_id).filter(Boolean);
+  let branches = [];
+  if (branchIds.length > 0) {
+    const BranchInfo = require("../../../models/branch.model");
+    branches = await BranchInfo.findAll({
+      where: { branch_id: branchIds, status: 1 },
+      attributes: ["branch_id", "name", "status"],
+    });
+  }
+
+  const result = user.toJSON();
+  result.UserBranchInfos = branchAssignments.map((a) => {
+    const b = branches.find((x) => Number(x.branch_id) === Number(a.branch_id));
+    return {
+      ...a.toJSON(),
+      BranchInfo: b ? b.toJSON() : null,
+    };
+  });
+  // convenience fields for FE branch scoping
+  result.branches = branches.map((b) => b.toJSON());
+  if (!result.branchInfo && result.UserBranchInfos.length === 1) {
+    const only = result.UserBranchInfos[0];
+    result.branchInfo = {
+      id: only.branch_id,
+      branch_id: only.branch_id,
+      name: only.BranchInfo?.name || null,
+    };
+  } else if (result.branchInfo) {
+    // normalize shape
+    result.branchInfo = {
+      ...result.branchInfo,
+      id: result.branchInfo.id ?? result.branchInfo.branch_id,
+      branch_id: result.branchInfo.branch_id ?? result.branchInfo.id,
+    };
+  }
+
+  return result;
 };
 
 const getUserPermission = async (user_id) => {

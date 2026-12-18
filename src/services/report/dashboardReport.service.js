@@ -121,14 +121,17 @@ const getDashboardReport = async (userId) => {
                     FROM invoices i2
                     INNER JOIN (
                         SELECT vehicle_id, MAX(expiry_date) AS latest_expiry
-                        FROM invoices WHERE status = 1 AND expiry_date IS NOT NULL GROUP BY vehicle_id
+                        FROM invoices
+                        WHERE status = 1 AND expiry_date IS NOT NULL
+                        GROUP BY vehicle_id
                     ) max_expiry ON max_expiry.vehicle_id = i2.vehicle_id
                         AND max_expiry.latest_expiry = i2.expiry_date
                     WHERE i2.status = 1
                     GROUP BY i2.vehicle_id
                  ) latest ON latest.latest_id = i.id
                  INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
-                 WHERE i.status = 1 AND i.expiry_date >= :today
+                 WHERE i.status = 1 AND i.expiry_date IS NOT NULL
+                   AND i.expiry_date >= :today
                    AND i.expiry_date < DATE_ADD(:targetDate, INTERVAL 1 DAY) ${branchCondition}
                  ORDER BY i.expiry_date ASC, v.vehicleNo ASC LIMIT 8`,
                 { replacements: { ...replacements, today, targetDate }, type: QueryTypes.SELECT }
@@ -265,7 +268,7 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
             ) latest ON latest.latest_id = i.id
             INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
             LEFT JOIN billing_title_info bt ON bt.billing_title_id = i.billing_title_id
-            WHERE i.status = 1 AND ${expiryCondition} ${vehicleBranchCondition}`;
+            WHERE i.status = 1 AND i.expiry_date IS NOT NULL AND ${expiryCondition} ${vehicleBranchCondition}`;
         const countRows = await sequelize.query(
             `SELECT COUNT(*) AS total FROM (${rowsSql}) dashboard_details`,
             { replacements, type: QueryTypes.SELECT }

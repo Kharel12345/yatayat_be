@@ -221,6 +221,10 @@ const getRenewalRemindersSchema = Joi.object({
       "number.positive": "Days must be a positive number",
       "number.max": "Days cannot exceed 90",
     }),
+  billingTitle: Joi.string().max(255).optional().allow(""),
+  billing_title: Joi.string().max(255).optional().allow(""),
+  billing_title_id: Joi.number().integer().positive().optional(),
+  branch_id: Joi.number().integer().positive().optional(),
 });
 
 const validateUpdatePaymentStatus = Joi.object({

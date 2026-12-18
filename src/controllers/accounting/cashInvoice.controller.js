@@ -3,12 +3,28 @@ const { SUCCESS_API_FETCH, DATA_SAVED } = require("../../helpers/response");
 const logger = require("../../config/winstonLoggerConfig");
 const { createCashReceiptSchema } = require("../../middlewares/validation/accounting/cash_invoice.validation");
 const { ValidationError } = require("../../utils/error");
+const { resolveBranchScope } = require("../../utils/branchScope");
+
+const assertBranchAccess = (scope, recordBranchId) => {
+  if (scope.isAdmin) return;
+  const id = Number(recordBranchId);
+  if (scope.branchId && id === Number(scope.branchId)) return;
+  if (Array.isArray(scope.branchIds) && scope.branchIds.includes(id)) return;
+  const err = new Error("You do not have access to this record");
+  err.statusCode = 403;
+  throw err;
+};
 
 const createCashInvoice = async (req, res, next) => {
     try {
         const { error, value } = createCashReceiptSchema.validate(req.body);
         if (error) {
             throw new ValidationError(error.details[0].message);
+        }
+        const scope = await resolveBranchScope(req, value.branch_id);
+        if (!scope.isAdmin) {
+            value.branch_id = scope.branchId || (scope.branchIds && scope.branchIds[0]);
+            if (!value.branch_id) throw Object.assign(new Error("Branch is required"), { statusCode: 400 });
         }
         const payload = {
             ...value,
@@ -28,6 +44,7 @@ const createCashInvoice = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
@@ -40,8 +57,19 @@ const getAllCashInvoices = async (req, res, next) => {
         if (error) {
             throw new ValidationError(error.details[0].message);
         }
+        const scope = await resolveBranchScope(req, value.branch_id);
+        const filters = { ...value };
+        if (!scope.isAdmin) {
+            if (scope.branchId) {
+                filters.branch_id = scope.branchId;
+                delete filters.branch_ids;
+            } else {
+                delete filters.branch_id;
+                filters.branch_ids = scope.branchIds;
+            }
+        }
 
-        const result = await cashInvoiceService.getAllCashInvoices(value);
+        const result = await cashInvoiceService.getAllCashInvoices(filters);
 
         res.json(
             SUCCESS_API_FETCH(result, "Cash invoices fetched successfully")
@@ -50,6 +78,7 @@ const getAllCashInvoices = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
@@ -66,6 +95,8 @@ const getCashInvoiceById = async (req, res, next) => {
         }
 
         const result = await cashInvoiceService.getCashInvoiceById(parseInt(id));
+        const scope = await resolveBranchScope(req);
+        assertBranchAccess(scope, result.branch_id);
 
         res.json(
             SUCCESS_API_FETCH(result, "Cash invoice fetched successfully")
@@ -74,6 +105,7 @@ const getCashInvoiceById = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
@@ -96,6 +128,11 @@ const updateCashInvoice = async (req, res, next) => {
             throw new ValidationError(error.details[0].message);
         }
 
+        const existing = await cashInvoiceService.getCashInvoiceById(parseInt(id));
+        const scope = await resolveBranchScope(req, value.branch_id);
+        assertBranchAccess(scope, existing.branch_id);
+        if (!scope.isAdmin) value.branch_id = existing.branch_id;
+
         const result = await cashInvoiceService.updateCashInvoice(
             parseInt(id),
             value
@@ -108,6 +145,7 @@ const updateCashInvoice = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
@@ -123,6 +161,10 @@ const deleteCashInvoice = async (req, res, next) => {
             });
         }
 
+        const existing = await cashInvoiceService.getCashInvoiceById(parseInt(id));
+        const scope = await resolveBranchScope(req);
+        assertBranchAccess(scope, existing.branch_id);
+
         const result = await cashInvoiceService.deleteCashInvoice(parseInt(id));
 
         res.json(
@@ -132,6 +174,7 @@ const deleteCashInvoice = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
@@ -139,10 +182,15 @@ const deleteCashInvoice = async (req, res, next) => {
 const getCashInvoicesByVehicle = async (req, res, next) => {
     try {
         const { vehicleId } = req.params;
+        const scope = await resolveBranchScope(req, req.query.branch_id);
         const filters = {
             page: req.query.page || 1,
             limit: req.query.limit || 10,
         };
+        if (!scope.isAdmin) {
+            if (scope.branchId) filters.branch_id = scope.branchId;
+            else filters.branch_ids = scope.branchIds;
+        }
 
         if (!vehicleId || isNaN(parseInt(vehicleId))) {
             return res.status(400).json({
@@ -163,6 +211,7 @@ const getCashInvoicesByVehicle = async (req, res, next) => {
         logger.error(
             `{ Api:${req.url}, Error:${error.message}, stack:${error.stack} }`
         );
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         return next(error);
     }
 };
