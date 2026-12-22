@@ -300,7 +300,7 @@ const createInvoice = async (invoiceData) => {
 // Get all invoices with pagination and filtering
 const getInvoices = async (filters = {}) => {
   try {
-    const { page = 1, limit = 10, status, vehicle_id } = filters;
+    const { page = 1, limit = 10, status, vehicle_id, search, created_by, branch_id, branch_ids } = filters;
     const offset = (page - 1) * limit;
 
     let whereClause = {};
@@ -313,11 +313,42 @@ const getInvoices = async (filters = {}) => {
       whereClause.vehicle_id = Number(vehicle_id); // ensure numeric
     }
 
+    if (created_by !== undefined) {
+      whereClause.created_by = Number(created_by);
+    }
+
+    if (branch_id !== undefined) {
+      whereClause.branch_id = Number(branch_id);
+    } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
+      whereClause.branch_id = { [Op.in]: branch_ids.map((n) => Number(n)) };
+    }
+
+    if (filters.billing_title_id) {
+      whereClause.billing_title_id = Number(filters.billing_title_id);
+    }
+
+    if (filters.fromDate || filters.toDate) {
+      if (filters.fromDate && filters.toDate) whereClause.invoice_date_bs = { [Op.between]: [filters.fromDate, filters.toDate] };
+      else if (filters.fromDate) whereClause.invoice_date_bs = { [Op.gte]: filters.fromDate };
+      else if (filters.toDate) whereClause.invoice_date_bs = { [Op.lte]: filters.toDate };
+    }
+
+    // Search by vehicle number, receipt/invoice number, or billing title
+    if (search && String(search).trim()) {
+      const s = `%${String(search).trim()}%`;
+      whereClause[Op.or] = [
+        { invoice_number: { [Op.like]: s } },
+        { receipt_no: { [Op.like]: s } },
+        { '$vehicleInfo.vehicleNo$': { [Op.like]: s } },
+        { '$billingInfo.billing_title$': { [Op.like]: s } },
+      ];
+    }
+
     const { count, rows: invoices } = await Invoice.findAndCountAll({
       where: whereClause,
       include: [
-        { model: Vehicle, as: "vehicleInfo" },
-        { model: BillingTitleInfo, as: "billingInfo" },
+        { model: Vehicle, as: "vehicleInfo", required: false },
+        { model: BillingTitleInfo, as: "billingInfo", required: false },
         {
           model: LedgerInfo,
           as: "bankInfo",
@@ -328,6 +359,7 @@ const getInvoices = async (filters = {}) => {
       order: [["invoice_date", "DESC"]],
       limit: parseInt(limit),
       offset,
+      subQuery: false,
     });
 
     return { invoices, count };

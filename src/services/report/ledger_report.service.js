@@ -3,17 +3,23 @@ const LedgerInfo = require("../../../models/accounting/ledger.model");
 const AccountingLedgerGroup = require("../../../models/accounting/ledgergroup.model");
 const { Op } = require("sequelize");
 
-const getIndividualLedgerReport = async (fromDate, toDate, ledgerId) => {
+const getIndividualLedgerReport = async (fromDate, toDate, filters = {}) => {
   try {
+    const { ledgerId, branch_id, branch_ids } = typeof filters === 'object' && !Array.isArray(filters) ? filters : { ledgerId: filters };
+
+    const where = {
+      status: 1,
+      ...(ledgerId && { ledger_id: ledgerId }),
+      ...(fromDate && toDate ? { voucher_date_bs: { [Op.between]: [fromDate, toDate] } } : {}),
+      ...(fromDate && !toDate ? { voucher_date_bs: { [Op.gte]: fromDate } } : {}),
+      ...(!fromDate && toDate ? { voucher_date_bs: { [Op.lte]: toDate } } : {}),
+    };
+    if (branch_id) where.branch_id = branch_id;
+    else if (Array.isArray(branch_ids) && branch_ids.length > 0) where.branch_id = { [Op.in]: branch_ids };
 
     // Fetch transactions with relations
     const transactions = await accounting_transaction_detailModel.findAll({
-      where: {
-        status: 1,
-        // ledger_id: ledgerId,
-        ...(ledgerId && { ledger_id: ledgerId }),
-        voucher_date_bs: { [Op.between]: [fromDate, toDate] },
-      },
+      where,
       include: [
         {
           model: LedgerInfo,

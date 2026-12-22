@@ -60,10 +60,8 @@ const resolveBranchScope = async (req, requestedBranchId) => {
   }
 
   if (branchIds.length === 0) {
-    // Non-admin with no assigned branch: deny access to branch-scoped data.
-    const err = new Error("No branch assigned to this user");
-    err.statusCode = 403;
-    throw err;
+    // No assigned branch => treat as head-office (full access)
+    return { isAdmin: true, branchId: undefined, branchIds: undefined, user, headOffice: true };
   }
 
   // multiple branches, none selected => restrict to all assigned

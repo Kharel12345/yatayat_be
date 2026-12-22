@@ -9,8 +9,9 @@ const {
 const { ValidationError } = require("../../utils/error");
 const { resolveBranchScope } = require("../../utils/branchScope");
 
-const assertBranchAccess = (scope, recordBranchId) => {
+const assertBranchAccess = (scope, record) => {
   if (scope.isAdmin) return;
+  const recordBranchId = record?.branch_id ?? record;
   const id = Number(recordBranchId);
   if (scope.branchId && id === Number(scope.branchId)) return;
   if (Array.isArray(scope.branchIds) && scope.branchIds.includes(id)) return;
@@ -90,7 +91,7 @@ const getCashReceiptById = async (req, res, next) => {
 
     const result = await cashReceiptService.getCashReceiptById(parseInt(id));
     const scope = await resolveBranchScope(req);
-    assertBranchAccess(scope, result.branch_id);
+    assertBranchAccess(scope, result);
 
     res.json(SUCCESS_API_FETCH(result, "Cash Receipt fetched successfully"));
   } catch (error) {
@@ -118,7 +119,7 @@ const updateCashReceipt = async (req, res, next) => {
 
     const existing = await cashReceiptService.getCashReceiptById(parseInt(id));
     const scope = await resolveBranchScope(req, value.branch_id);
-    assertBranchAccess(scope, existing.branch_id);
+    assertBranchAccess(scope, existing);
     if (!scope.isAdmin) value.branch_id = existing.branch_id;
 
     const result = await cashReceiptService.updateCashReceipt(parseInt(id), value);
@@ -144,7 +145,7 @@ const deleteCashReceipt = async (req, res, next) => {
 
     const existing = await cashReceiptService.getCashReceiptById(parseInt(id));
     const scope = await resolveBranchScope(req);
-    assertBranchAccess(scope, existing.branch_id);
+    assertBranchAccess(scope, existing);
 
     const result = await cashReceiptService.deleteCashReceipt(parseInt(id));
 

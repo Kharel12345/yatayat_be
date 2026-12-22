@@ -81,6 +81,8 @@ const getAllCashReceipts = async (filters = {}) => {
       branch_id,
       branch_ids,
       functional_year_id,
+      fromDate,
+      toDate,
     } = filters;
 
     const offset = (page - 1) * limit;
@@ -98,6 +100,16 @@ const getAllCashReceipts = async (filters = {}) => {
 
     if (functional_year_id) {
       whereClause.functional_year_id = functional_year_id;
+    }
+
+    if (filters.created_by) {
+      whereClause.created_by = filters.created_by;
+    }
+
+    if (fromDate || toDate) {
+      if (fromDate && toDate) whereClause.bill_date_bs = { [Op.between]: [fromDate, toDate] };
+      else if (fromDate) whereClause.bill_date_bs = { [Op.gte]: fromDate };
+      else if (toDate) whereClause.bill_date_bs = { [Op.lte]: toDate };
     }
 
     if (search) {

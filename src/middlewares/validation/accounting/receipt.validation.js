@@ -65,6 +65,9 @@ const listReceiptSchema = Joi.object({
   status: Joi.number().valid(0, 1).optional().default(1),
   branch_id: Joi.number().integer().positive().optional(),
   functional_year_id: Joi.number().integer().positive().optional(),
+  billing_title: Joi.string().allow("").optional(),
+  fromDate: Joi.string().allow("").optional(),
+  toDate: Joi.string().allow("").optional(),
 });
 
 const updateReceiptSchema = Joi.object({

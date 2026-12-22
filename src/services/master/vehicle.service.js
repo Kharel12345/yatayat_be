@@ -194,6 +194,8 @@ const getVehiclesPaginated = async (page = 1, limit = 10, filters = {}) => {
   // Branch filter (correct field name)
   if (filters.branch) {
     where.branchId = filters.branch;
+  } else if (Array.isArray(filters.branchIds) && filters.branchIds.length > 0) {
+    where.branchId = { [Op.in]: filters.branchIds };
   }
 
   // Date Filters BS -> AD conversion
@@ -509,12 +511,15 @@ const deleteVehicle = async (id) => {
   }
 };
 
-const getVechilesForDropdown = async () => {
+const getVechilesForDropdown = async (filters = {}) => {
+  const where = { status: 1 };
+  if (filters.branchId) {
+    where.branchId = filters.branchId;
+  } else if (Array.isArray(filters.branchIds) && filters.branchIds.length > 0) {
+    where.branchId = { [Op.in]: filters.branchIds };
+  }
   const ledgers = await Vehicle.findAll({
-    where: {
-      status: 1,
-      // ledger_type: "Transportation",
-    },
+    where,
     order: [["id", "DESC"]],
   });
 

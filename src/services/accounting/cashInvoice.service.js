@@ -273,23 +273,42 @@ const getAllCashInvoices = async (filters = {}) => {
       whereClause.functional_year_id = functional_year_id;
     }
 
+    if (filters.created_by) {
+      whereClause.created_by = filters.created_by;
+    }
+
+    if (filters.fromDate || filters.toDate) {
+      if (filters.fromDate && filters.toDate) whereClause.bill_date_bs = { [Op.between]: [filters.fromDate, filters.toDate] };
+      else if (filters.fromDate) whereClause.bill_date_bs = { [Op.gte]: filters.fromDate };
+      else if (filters.toDate) whereClause.bill_date_bs = { [Op.lte]: filters.toDate };
+    }
+
+    // When searching, match vehicle number OR receipt number
+    const whereOr = search
+      ? {
+          [Op.or]: [
+            { receipt_no: { [Op.like]: `%${search}%` } },
+            { "$vehicle.vehicleNo$": { [Op.like]: `%${search}%` } },
+          ],
+        }
+      : {};
+
     const includeClause = [
       {
         model: Vehicle,
         as: "vehicle",
         attributes: ["id", "vehicleNo"],
-        ...(search
-          ? { where: { vehicleNo: { [Op.like]: `%${search}%` } } }
-          : {}),
+        required: false,
       },
     ];
 
     const { count, rows } = await CashInvoice.findAndCountAll({
-      where: whereClause,
+      where: { ...whereClause, ...whereOr },
       include: includeClause,
       order: [["created_at", "DESC"]],
       limit: parseInt(limit),
       offset: parseInt(offset),
+      subQuery: false,
     });
 
     return {

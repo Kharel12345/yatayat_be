@@ -5,8 +5,9 @@ const { createCashReceiptSchema } = require("../../middlewares/validation/accoun
 const { ValidationError } = require("../../utils/error");
 const { resolveBranchScope } = require("../../utils/branchScope");
 
-const assertBranchAccess = (scope, recordBranchId) => {
+const assertBranchAccess = (scope, record) => {
   if (scope.isAdmin) return;
+  const recordBranchId = record?.branch_id ?? record;
   const id = Number(recordBranchId);
   if (scope.branchId && id === Number(scope.branchId)) return;
   if (Array.isArray(scope.branchIds) && scope.branchIds.includes(id)) return;
@@ -96,7 +97,7 @@ const getCashInvoiceById = async (req, res, next) => {
 
         const result = await cashInvoiceService.getCashInvoiceById(parseInt(id));
         const scope = await resolveBranchScope(req);
-        assertBranchAccess(scope, result.branch_id);
+        assertBranchAccess(scope, result);
 
         res.json(
             SUCCESS_API_FETCH(result, "Cash invoice fetched successfully")
@@ -130,7 +131,7 @@ const updateCashInvoice = async (req, res, next) => {
 
         const existing = await cashInvoiceService.getCashInvoiceById(parseInt(id));
         const scope = await resolveBranchScope(req, value.branch_id);
-        assertBranchAccess(scope, existing.branch_id);
+        assertBranchAccess(scope, existing);
         if (!scope.isAdmin) value.branch_id = existing.branch_id;
 
         const result = await cashInvoiceService.updateCashInvoice(
@@ -163,7 +164,7 @@ const deleteCashInvoice = async (req, res, next) => {
 
         const existing = await cashInvoiceService.getCashInvoiceById(parseInt(id));
         const scope = await resolveBranchScope(req);
-        assertBranchAccess(scope, existing.branch_id);
+        assertBranchAccess(scope, existing);
 
         const result = await cashInvoiceService.deleteCashInvoice(parseInt(id));
 

@@ -238,10 +238,10 @@ const getledgerGroup = async (name) => {
 
 const getActiveLedger = async () => {
   try {
-    const result = await AccountingLedgerMapping.findAll({
-      where: { status: 1 },  
-      attributes: ['id', 'ledger_name', 'group_name'], 
-      order: [['ledger_name', 'ASC']] 
+    const result = await LedgerInfo.findAll({
+      where: { status: 1 },
+      attributes: ['id', 'ledgername'],
+      order: [['ledgername', 'ASC']],
     });
     return result;
   } catch (error) {

@@ -200,13 +200,22 @@ const getInvoicesSchema = Joi.object({
     "number.integer": "Vehicle ID must be an integer",
     "number.positive": "Vehicle ID must be a positive number",
   }),
-  fromDate: Joi.string().optional().messages({
+  fromDate: Joi.string().allow("").optional().messages({
     "date.base": "To date must be a valid date",
   }),
-  toDate: Joi.string().optional().messages({
+  toDate: Joi.string().allow("").optional().messages({
     "date.base": "To date must be a valid date",
   }),
-});
+  branch_id: Joi.number().integer().positive().optional(),
+  branch_ids: Joi.alternatives().try(
+    Joi.array().items(Joi.number().integer().positive()),
+    Joi.string().allow("")
+  ).optional(),
+  search: Joi.string().allow("").optional(),
+  billing_title_id: Joi.number().integer().positive().optional(),
+  payment_mode: Joi.string().allow("").optional(),
+  created_by: Joi.number().integer().positive().optional(),
+}).unknown(true);
 
 const getRenewalRemindersSchema = Joi.object({
   days: Joi.number()

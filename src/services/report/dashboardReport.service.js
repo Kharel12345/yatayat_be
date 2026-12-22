@@ -32,14 +32,18 @@ const getBranchScope = async (userId) => {
     });
     if (!user) throw new Error("Dashboard user was not found");
 
-    if (String(user.user_type).toLowerCase() === "admin") return null;
+    // Admin/head office => full access
+    if (String(user.user_type).toLowerCase() === "admin" || Number(user.user_id) === 1) return null;
 
     const assignments = await UserBranchInfo.findAll({
         attributes: ["branch_id"],
         where: { user_id: userId, status: 1 },
         raw: true,
     });
-    return [...new Set(assignments.map(({ branch_id }) => Number(branch_id)).filter(Number.isFinite))];
+    const ids = [...new Set(assignments.map(({ branch_id }) => Number(branch_id)).filter(Number.isFinite))];
+    // No branch assigned => treat as head office (full access)
+    if (ids.length === 0) return null;
+    return ids;
 };
 
 const emptyReport = (today, seriesStart) => ({

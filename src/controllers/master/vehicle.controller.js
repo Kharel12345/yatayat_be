@@ -1,6 +1,7 @@
 const { DATA_SAVED, SUCCESS_API_FETCH } = require("../../helpers/response");
 const logger = require("../../config/winstonLoggerConfig");
 const { vehicleService } = require("../../services/master");
+const { resolveBranchScope } = require("../../utils/branchScope");
 const { 
   cleanupUploadedFiles, 
   cleanupFilesByPaths,
@@ -12,8 +13,11 @@ const {
 const createVehicle = async (req, res, next) => {
   try {
     // Basic vehicle data
+    const scope = await resolveBranchScope(req, req.body.branchId);
+    const forcedBranchId = scope.isAdmin ? (req.body.branchId || scope.branchId) : (scope.branchId || (scope.branchIds && scope.branchIds[0]));
     const vehicleData = {
       ...req.body,
+      branchId: forcedBranchId,
       createdBy: req.user.user_id,
       photo: req.files?.photo?.[0]?.filename || null, // vehicle photo
       billbookphoto: req.files?.billBookPhoto?.[0]?.filename || null, // vehicle photo
@@ -85,13 +89,17 @@ const getVehiclesPaginated = async (req, res, next) => {
       branch
     } = req.query;
 
-    const result = await vehicleService.getVehiclesPaginated(page, limit, {
-      organization,
-      vehicleNo,
-      fromDate,
-      toDate,
-      branch
-    });
+    const scope = await resolveBranchScope(req, branch);
+    const filters = { organization, vehicleNo, fromDate, toDate };
+    if (scope.isAdmin) {
+      if (branch) filters.branch = branch;
+    } else if (scope.branchId) {
+      filters.branch = scope.branchId;
+    } else if (Array.isArray(scope.branchIds) && scope.branchIds.length > 0) {
+      filters.branchIds = scope.branchIds;
+    }
+
+    const result = await vehicleService.getVehiclesPaginated(page, limit, filters);
     res.json(SUCCESS_API_FETCH(result));
   } catch (error) {
     logger.error(
@@ -105,6 +113,13 @@ const getVehicleById = async (req, res, next) => {
   try {
     const vehicle = await vehicleService.getVehicleById(req.params.id);
     if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(vehicle.branchId) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(vehicle.branchId));
+      if (!inBranch) return res.status(403).json({ success: false, message: "You do not have access to this record" });
+    }
     res.json(SUCCESS_API_FETCH(vehicle));
   } catch (error) {
     logger.error(
@@ -125,6 +140,19 @@ const updateVehicle = async (req, res, next) => {
     if (!existingVehicle) {
       cleanupUploadedFiles(req.files, req.file);
       return res.status(404).json({ error: "Vehicle not found" });
+    }
+
+    const scope = await resolveBranchScope(req, req.body.branchId);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(existingVehicle.branchId) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(existingVehicle.branchId));
+      if (!inBranch) {
+        cleanupUploadedFiles(req.files, req.file);
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+      // prevent moving record to another branch
+      req.body.branchId = existingVehicle.branchId;
     }
 
     // Step 2: Handle main vehicle file updates
@@ -258,6 +286,15 @@ const updateVehicle = async (req, res, next) => {
 
 const deleteVehicle = async (req, res, next) => {
   try {
+    const vehicle = await vehicleService.getVehicleById(req.params.id);
+    if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(vehicle.branchId) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(vehicle.branchId));
+      if (!inBranch) return res.status(403).json({ success: false, message: "You do not have access to this record" });
+    }
     await vehicleService.deleteVehicle(req.params.id);
     res.json({ message: "Vehicle deleted successfully" });
   } catch (error) {
@@ -270,7 +307,15 @@ const deleteVehicle = async (req, res, next) => {
 
 const getVechilesForDropdown = async (req, res, next) => {
   try {
-    const vehicles = await vehicleService.getVechilesForDropdown();
+    const scope = await resolveBranchScope(req, req.query.branch_id);
+    const filters = {};
+    if (!scope.isAdmin) {
+      if (scope.branchId) filters.branchId = scope.branchId;
+      else if (Array.isArray(scope.branchIds)) filters.branchIds = scope.branchIds;
+    } else if (req.query.branch_id) {
+      filters.branchId = req.query.branch_id;
+    }
+    const vehicles = await vehicleService.getVechilesForDropdown(filters);
     res.json(SUCCESS_API_FETCH(vehicles));
   } catch (error) {
     logger.error(

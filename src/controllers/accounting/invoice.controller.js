@@ -93,7 +93,21 @@ const getAllInvoices = async (req, res, next) => {
       throw new ValidationError(error.details[0].message);
     }
 
-    const { invoices, count } = await invoiceServices.getInvoices(req.query);
+    const scope = await resolveBranchScope(req, value.branch_id);
+    const filters = { ...req.query, ...value };
+    if (!scope.isAdmin) {
+      if (scope.branchId) {
+        filters.branch_id = scope.branchId;
+        delete filters.branch_ids;
+      } else {
+        delete filters.branch_id;
+        filters.branch_ids = scope.branchIds;
+      }
+    } else if (value.branch_id) {
+      filters.branch_id = value.branch_id;
+    }
+
+    const { invoices, count } = await invoiceServices.getInvoices(filters);
 
     return res.status(200).json({
       success: true,
@@ -116,6 +130,15 @@ const getInvoiceById = async (req, res, next) => {
     }
 
     const invoice = await invoiceServices.getInvoiceById(id);
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(invoice.branch_id) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(invoice.branch_id));
+      if (!inBranch) {
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+    }
 
     res.json({
       success: true,
@@ -142,6 +165,16 @@ const updateInvoice = async (req, res, next) => {
       throw new ValidationError(error.details[0].message);
     }
 
+    const existing = await invoiceServices.getInvoiceById(parseInt(id));
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(existing.branch_id) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(existing.branch_id));
+      if (!inBranch) {
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+    }
     const invoice = await invoiceServices.updateInvoice(parseInt(id), value);
 
     return res.json({

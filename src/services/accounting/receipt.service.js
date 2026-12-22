@@ -88,6 +88,10 @@ const getAllReceipts = async (filters = {}) => {
       branch_id,
       branch_ids,
       functional_year_id,
+      created_by,
+      fromDate,
+      toDate,
+      billing_title,
     } = filters;
 
     const offset = (page - 1) * limit;
@@ -107,11 +111,27 @@ const getAllReceipts = async (filters = {}) => {
       whereClause.functional_year_id = functional_year_id;
     }
 
+    if (created_by) {
+      whereClause.created_by = created_by;
+    }
+
+    if (billing_title) {
+      whereClause.bill_title = { [Op.like]: `%${billing_title}%` };
+    }
+
+    if (fromDate || toDate) {
+      if (fromDate && toDate) whereClause.bill_date_bs = { [Op.between]: [fromDate, toDate] };
+      else if (fromDate) whereClause.bill_date_bs = { [Op.gte]: fromDate };
+      else if (toDate) whereClause.bill_date_bs = { [Op.lte]: toDate };
+    }
+
     if (search) {
       whereClause[Op.or] = [
         { payer_name: { [Op.like]: `%${search}%` } },
         { payer_address: { [Op.like]: `%${search}%` } },
         { receipt_no: { [Op.like]: `%${search}%` } },
+        { bill_title: { [Op.like]: `%${search}%` } },
+        { vehicle_no: { [Op.like]: `%${search}%` } },
       ];
     }
 
