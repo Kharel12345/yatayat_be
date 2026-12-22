@@ -27,9 +27,9 @@ const createReceiptSchema = Joi.object({
     "string.base": "Bill date (BS) must be a string",
     "any.required": "Bill date (BS) is required",
   }),
-  payment_method: Joi.string().valid("cash", "online").required().messages({
+  payment_method: Joi.string().valid("cash", "online", "credit").required().messages({
     "string.base": "Payment method must be a string",
-    "any.only": "Payment method must be either cash or online",
+    "any.only": "Payment method must be cash, online or credit",
     "any.required": "Payment method is required",
   }),
   bank_id: Joi.when("payment_method", {
@@ -42,7 +42,8 @@ const createReceiptSchema = Joi.object({
     }),
     otherwise: Joi.forbidden(),
   }),
-  remarks: Joi.string().max(500).optional().allow(""),
+  remarks: Joi.string().max(500).optional().allow("", null),
+  qrRemarks: Joi.string().max(500).allow("", null).optional(),
   branch_id: Joi.number().integer().positive().required().messages({
     "number.base": "Branch ID must be a number",
     "number.integer": "Branch ID must be an integer",
@@ -61,7 +62,7 @@ const listReceiptSchema = Joi.object({
   page: Joi.number().integer().positive().optional().default(1),
   limit: Joi.number().integer().positive().max(100).optional().default(10),
   search: Joi.string().allow("").optional().default(""),
-  payment_method: Joi.string().valid("cash", "online").allow("").optional().default(""),
+  payment_method: Joi.string().valid("cash", "online", "credit").allow("").optional().default(""),
   status: Joi.number().valid(0, 1).optional().default(1),
   branch_id: Joi.number().integer().positive().optional(),
   functional_year_id: Joi.number().integer().positive().optional(),
@@ -94,9 +95,9 @@ const updateReceiptSchema = Joi.object({
   bill_date_bs: Joi.string().optional().messages({
     "string.base": "Bill date (BS) must be a string",
   }),
-  payment_method: Joi.string().valid("cash", "online").optional().messages({
+  payment_method: Joi.string().valid("cash", "online", "credit").optional().messages({
     "string.base": "Payment method must be a string",
-    "any.only": "Payment method must be either cash or online",
+    "any.only": "Payment method must be cash, online or credit",
   }),
   bank_id: Joi.when("payment_method", {
     is: "online",
@@ -108,7 +109,8 @@ const updateReceiptSchema = Joi.object({
     }),
     otherwise: Joi.number().integer().positive().optional(),
   }),
-  remarks: Joi.string().max(500).optional().allow(""),
+  remarks: Joi.string().max(500).optional().allow("", null),
+  qrRemarks: Joi.string().max(500).allow("", null).optional(),
   branch_id: Joi.number().integer().positive().optional().messages({
     "number.base": "Branch ID must be a number",
     "number.integer": "Branch ID must be an integer",
