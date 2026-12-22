@@ -45,6 +45,10 @@ const CashInvoice = sequelize.define(
         },
       },
     },
+    bank_id: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
     amount: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,
@@ -61,6 +65,11 @@ const CashInvoice = sequelize.define(
     remarks: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    qrRemarks: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      field: "qr_remarks",
     },
     branch_id: {
       type: DataTypes.INTEGER,

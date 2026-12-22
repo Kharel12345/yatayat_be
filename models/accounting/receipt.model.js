@@ -32,15 +32,19 @@ const Receipt = sequelize.define(
       allowNull: true,
     },
     payment_method: {
-      type: DataTypes.ENUM("cash", "online"),
+      type: DataTypes.ENUM("cash", "online", "credit"),
       allowNull: false,
       defaultValue: "cash",
       validate: {
         isIn: {
-          args: [["cash", "online"]],
-          msg: "Payment method must be either cash or online",
+          args: [["cash", "online", "credit"]],
+          msg: "Payment method must be cash, online or credit",
         },
       },
+    },
+    bank_id: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     amount: {
       type: DataTypes.DECIMAL(10, 2),
@@ -62,6 +66,11 @@ const Receipt = sequelize.define(
     remarks: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    qrRemarks: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      field: "qr_remarks",
     },
     branch_id: {
       type: DataTypes.INTEGER,
