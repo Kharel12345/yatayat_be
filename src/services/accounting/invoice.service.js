@@ -313,14 +313,15 @@ const getInvoices = async (filters = {}) => {
       whereClause.vehicle_id = Number(vehicle_id); // ensure numeric
     }
 
+    // Invoices do not have their own branch/creator columns; scope through the vehicle.
     if (created_by !== undefined) {
-      whereClause.created_by = Number(created_by);
+      whereClause['$vehicleInfo.createdBy$'] = Number(created_by);
     }
 
     if (branch_id !== undefined) {
-      whereClause.branch_id = Number(branch_id);
+      whereClause['$vehicleInfo.branchId$'] = Number(branch_id);
     } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
-      whereClause.branch_id = { [Op.in]: branch_ids.map((n) => Number(n)) };
+      whereClause['$vehicleInfo.branchId$'] = { [Op.in]: branch_ids.map((n) => Number(n)) };
     }
 
     if (filters.billing_title_id) {
@@ -333,12 +334,11 @@ const getInvoices = async (filters = {}) => {
       else if (filters.toDate) whereClause.invoice_date_bs = { [Op.lte]: filters.toDate };
     }
 
-    // Search by vehicle number, receipt/invoice number, or billing title
+    // Search by vehicle number, invoice number, or billing title
     if (search && String(search).trim()) {
       const s = `%${String(search).trim()}%`;
       whereClause[Op.or] = [
         { invoice_number: { [Op.like]: s } },
-        { receipt_no: { [Op.like]: s } },
         { '$vehicleInfo.vehicleNo$': { [Op.like]: s } },
         { '$billingInfo.billing_title$': { [Op.like]: s } },
       ];

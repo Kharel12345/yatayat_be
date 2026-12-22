@@ -16,10 +16,12 @@ const createReceipt = async (receiptData) => {
       payer_address,
       bill_date_bs,
       payment_method,
+      bank_id,
       amount,
       bill_title,
       vehicle_no,
       remarks,
+      qrRemarks,
       branch_id,
       functional_year_id,
       created_by,
@@ -50,10 +52,18 @@ const createReceipt = async (receiptData) => {
         bill_date_bs,
         receipt_no,
         payment_method: payment_method.toLowerCase(),
+        bank_id:
+          payment_method.toLowerCase() === "online"
+            ? bank_id || null
+            : null,
         amount,
         bill_title,
         vehicle_no,
         remarks,
+        qrRemarks:
+          payment_method.toLowerCase() === "online"
+            ? qrRemarks || null
+            : null,
         branch_id,
         functional_year_id,
         created_by,
@@ -177,10 +187,12 @@ const updateReceipt = async (id, updateData) => {
       payer_address,
       bill_date_bs,
       payment_method,
+      bank_id,
       amount,
       bill_title,
       vehicle_no,
       remarks,
+      qrRemarks,
       branch_id,
       status,
       functional_year_id,
@@ -201,17 +213,35 @@ const updateReceipt = async (id, updateData) => {
       bill_date = nepaliCalendar.BSToADConvert(bill_date_bs);
     }
 
+    const newPaymentMethod = payment_method
+      ? payment_method.toLowerCase()
+      : receipt.payment_method;
+    const newQrRemarks =
+      newPaymentMethod === "online"
+        ? qrRemarks !== undefined
+          ? qrRemarks || null
+          : receipt.qrRemarks
+        : null;
+    const newBankId =
+      newPaymentMethod === "online"
+        ? bank_id !== undefined
+          ? bank_id || null
+          : receipt.bank_id
+        : null;
+
     await receipt.update(
       {
         payer_name: payer_name !== undefined ? payer_name : receipt.payer_name,
         payer_address: payer_address !== undefined ? payer_address : receipt.payer_address,
         bill_date: bill_date,
         bill_date_bs: bill_date_bs || receipt.bill_date_bs,
-        payment_method: payment_method ? payment_method.toLowerCase() : receipt.payment_method,
+        payment_method: newPaymentMethod,
+        bank_id: newBankId,
         amount: amount !== undefined ? amount : receipt.amount,
         bill_title: bill_title !== undefined ? bill_title : receipt.bill_title,
         vehicle_no: vehicle_no !== undefined ? vehicle_no : receipt.vehicle_no,
         remarks: remarks !== undefined ? remarks : receipt.remarks,
+        qrRemarks: newQrRemarks,
         branch_id: branch_id || receipt.branch_id,
         functional_year_id: functional_year_id || receipt.functional_year_id,
         status: status !== undefined ? status : receipt.status,

@@ -30,6 +30,7 @@ const createCashInvoice = async (cashInvoiceData) => {
       payment_method,
       amount,
       remarks,
+      qrRemarks,
       branch_id,
       functional_year_id,
       created_by,
@@ -75,8 +76,16 @@ const createCashInvoice = async (cashInvoiceData) => {
         bill_date_bs,
         receipt_no,
         payment_method: payment_method.toLowerCase(),
+        bank_id:
+          payment_method.toLowerCase() === "online"
+            ? bank_id || null
+            : null,
         amount,
         remarks,
+        qrRemarks:
+          payment_method.toLowerCase() === "online"
+            ? qrRemarks || null
+            : null,
         branch_id,
         functional_year_id,
         created_by,
@@ -362,6 +371,7 @@ const updateCashInvoice = async (id, updateData) => {
       payment_method,
       amount,
       remarks,
+      qrRemarks,
       branch_id,
       status,
       functional_year_id,
@@ -463,6 +473,12 @@ const updateCashInvoice = async (id, updateData) => {
     const newFunctionalYearId =
       functional_year_id || cashInvoice.functional_year_id;
     const newRemarks = remarks !== undefined ? remarks : cashInvoice.remarks;
+    const newQrRemarks =
+      newPaymentMethod === "online"
+        ? qrRemarks !== undefined
+          ? qrRemarks || null
+          : cashInvoice.qrRemarks
+        : null;
 
     // Update accounting entries
     if (debitRow) {
@@ -510,8 +526,10 @@ const updateCashInvoice = async (id, updateData) => {
         bill_date: bill_date || cashInvoice.bill_date,
         bill_date_bs: newBillDateBs,
         payment_method: newPaymentMethod,
+        bank_id: newPaymentMethod === "online" ? debitLedgerId : null,
         amount: newAmount,
         remarks: newRemarks,
+        qrRemarks: newQrRemarks,
         branch_id: newBranchId,
         functional_year_id: newFunctionalYearId,
         status: status !== undefined ? status : cashInvoice.status,
