@@ -5,6 +5,7 @@ const {
   DatabaseError,
 } = require("../../utils/error");
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
+const { assertNotBackDate } = require("../../helpers/date");
 const TRANSACTION_INDEX_CODE = process.env.TRANSACTION_INDEX_CODE;
 const RECEIPT_NO = process.env.RECEIPT_INDEX_CODE;
 
@@ -51,6 +52,8 @@ const createInvoice = async (invoiceData) => {
       branch_id,
       created_by,
     } = invoiceData;
+
+    assertNotBackDate(bill_date_bs, 'Bill date (BS)');
 
     const nepaliCalendar = new Nepali_Calendar();
     const invoice_date = nepaliCalendar.BSToADConvert(bill_date_bs);
@@ -426,6 +429,10 @@ const updateInvoice = async (id, updateData) => {
     let newExpiryDateBs = invoice.expire_date_bs;
     const np = new Nepali_Calendar();
     if (bill_date_bs) {
+      // Allow keeping an existing past date, but block changing to a new past date
+      if (bill_date_bs !== invoice.invoice_date_bs) {
+        assertNotBackDate(bill_date_bs, 'Bill date (BS)');
+      }
       newInvoiceDateBs = bill_date_bs;
       newInvoiceDate = np.BSToADConvert(bill_date_bs);
     }

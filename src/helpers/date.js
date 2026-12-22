@@ -40,9 +40,36 @@ const getTodayDay = () => {
     return dayName
 }
 
+const getTodayBSDate = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const calendar = new Nepali_Calendar()
+    return calendar.ADToBsConvert(`${year}-${month}-${day}`)
+}
+
+// Returns true if bsDate (YYYY-MM-DD) is before today (BS). Same day or future is allowed.
+const isBackDate = (bsDate) => {
+    if (!bsDate) return false;
+    const today = getTodayBSDate();
+    // both are YYYY-MM-DD so string compare is safe
+    return String(bsDate) < String(today);
+}
+
+const assertNotBackDate = (bsDate, fieldLabel = 'Bill date') => {
+    if (isBackDate(bsDate)) {
+        const { ValidationError } = require('../utils/error');
+        throw new ValidationError(`${fieldLabel} cannot be a past date (back date entry is not allowed).`);
+    }
+}
+
 module.exports = {
     getCurrentDateTime,
     getFormattedDate,
     getCurrentDateTimeInBS,
-    getTodayDay
+    getTodayDay,
+    getTodayBSDate,
+    isBackDate,
+    assertNotBackDate,
 }

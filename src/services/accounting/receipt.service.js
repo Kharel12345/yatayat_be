@@ -2,6 +2,7 @@ const { Op } = require("sequelize");
 const moment = require("moment");
 const { NotFoundError, ValidationError } = require("../../utils/error");
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
+const { assertNotBackDate } = require("../../helpers/date");
 const Receipt = require("../../../models/accounting/receipt.model");
 const IndexInfo = require("../../../models/master/index_info.model");
 const sequelize = require("../../config/database");
@@ -26,6 +27,7 @@ const createReceipt = async (receiptData) => {
 
     console.log('receipt data');
 
+    assertNotBackDate(bill_date_bs, 'Bill date (BS)');
 
     const nepaliCalendar = new Nepali_Calendar();
     const bill_date = nepaliCalendar.BSToADConvert(bill_date_bs);
@@ -171,6 +173,10 @@ const updateReceipt = async (id, updateData) => {
 
     let bill_date = receipt.bill_date;
     if (bill_date_bs) {
+      // Allow keeping an existing past date, but block changing to a new past date
+      if (bill_date_bs !== receipt.bill_date_bs) {
+        assertNotBackDate(bill_date_bs, 'Bill date (BS)');
+      }
       const nepaliCalendar = new Nepali_Calendar();
       bill_date = nepaliCalendar.BSToADConvert(bill_date_bs);
     }
