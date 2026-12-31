@@ -1,6 +1,7 @@
 const accounting_transaction_detailModel = require("../../../models/accounting/accounting_transaction_detail.model");
 const LedgerInfo = require("../../../models/accounting/ledger.model");
 const AccountingLedgerGroup = require("../../../models/accounting/ledgergroup.model");
+const BranchInfo = require("../../../models/branch.model");
 const { Op } = require("sequelize");
 
 const getIndividualLedgerReport = async (fromDate, toDate, filters = {}) => {
@@ -33,6 +34,12 @@ const getIndividualLedgerReport = async (fromDate, toDate, filters = {}) => {
             },
           ],
         },
+        {
+          model: BranchInfo,
+          as: "branch",
+          attributes: ["branch_id", "name"],
+          required: false,
+        },
       ],
       order: [
         ["voucher_date_bs", "ASC"],
@@ -62,6 +69,8 @@ const getIndividualLedgerReport = async (fromDate, toDate, filters = {}) => {
         ledgername: txn.ledger.ledgername,
         ledger_type: txn.ledger.ledger_type,
         ledger_group_name: txn.ledger.ledgerGroup.ledger_group_name,
+        branch_id: txn.branch_id ?? null,
+        branch_name: txn.branch?.name || null,
         formula,
         balance: runningBalance,
       };

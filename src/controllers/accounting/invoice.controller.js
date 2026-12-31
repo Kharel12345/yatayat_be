@@ -16,6 +16,7 @@ const {
   billingTitleMappingService,
 } = require("../../services/master");
 const { ValidationError } = require("../../utils/error");
+const logger = require("../../config/winstonLoggerConfig");
 
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
 const { getTransactionId } = require("../../utils/index_info");
@@ -65,8 +66,17 @@ const createInvoice = async (req, res, next) => {
       });
     }
     const created_by = req.user.user_id;
+    const scope = await resolveBranchScope(req, req.body.branch_id);
+    let effectiveBranchId = req.body.branch_id;
+    if (!scope.isAdmin) {
+      effectiveBranchId = scope.branchId || (scope.branchIds && scope.branchIds[0]);
+      if (!effectiveBranchId) {
+        return res.status(400).json({ success: false, message: "Branch is required" });
+      }
+    }
     const body = {
       ...req.body,
+      branch_id: effectiveBranchId,
       transaction_id,
       cash_ledger_id,
       sales_ledger_id,
@@ -197,10 +207,20 @@ const getInvoicesByVehicle = async (req, res, next) => {
       throw new ValidationError("Valid vehicle ID is required");
     }
 
+    const scope = await resolveBranchScope(req, req.query.branch_id);
     const result = await invoiceServices.getInvoicesByVehicle(
       parseInt(vehicleId),
       { page, limit }
     );
+    if (!scope.isAdmin && result?.vehicle) {
+      const vBranch = Number(result.vehicle.branchId);
+      const inBranch = scope.branchId
+        ? vBranch === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(vBranch);
+      if (!inBranch) {
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+    }
 
     res.json({
       success: true,
@@ -369,6 +389,17 @@ const updatePaymentStatus = async (req, res, next) => {
       throw new ValidationError(error.details[0].message);
     }
 
+    const existing = await invoiceServices.getInvoiceById(id);
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(existing.branch_id) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(existing.branch_id));
+      if (!inBranch) {
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+    }
+
     const result = await invoiceServices.updatePaymentStatus(id, req.body);
     return res.status(200).json({
       success: true,
@@ -382,6 +413,16 @@ const updatePaymentStatus = async (req, res, next) => {
 
 const deleteInvoice = async (req, res, next) => {
   try {
+    const existing = await invoiceServices.getInvoiceById(req.params.id);
+    const scope = await resolveBranchScope(req);
+    if (!scope.isAdmin) {
+      const inBranch = scope.branchId
+        ? Number(existing.branch_id) === Number(scope.branchId)
+        : Array.isArray(scope.branchIds) && scope.branchIds.includes(Number(existing.branch_id));
+      if (!inBranch) {
+        return res.status(403).json({ success: false, message: "You do not have access to this record" });
+      }
+    }
     await invoiceServices.deleteInvoice(req.params.id);
     return res.status(200).json({
       success: true,

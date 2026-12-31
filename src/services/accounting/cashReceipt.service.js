@@ -3,6 +3,8 @@ const { NotFoundError, ValidationError } = require("../../utils/error");
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
 const { assertNotBackDate } = require("../../helpers/date");
 const CashReceipt = require("../../../models/accounting/cash_receipt.model");
+const User = require("../../../models/user.model");
+const BranchInfo = require("../../../models/branch.model");
 const IndexInfo = require("../../../models/master/index_info.model");
 const sequelize = require("../../config/database");
 
@@ -122,6 +124,20 @@ const getAllCashReceipts = async (filters = {}) => {
 
     const { count, rows } = await CashReceipt.findAndCountAll({
       where: whereClause,
+      include: [
+        {
+          model: User,
+          as: "createdByUser",
+          attributes: ["user_id", "name", "username"],
+          required: false,
+        },
+        {
+          model: BranchInfo,
+          as: "branchInfo",
+          attributes: ["branch_id", "name"],
+          required: false,
+        },
+      ],
       order: [["created_at", "DESC"]],
       limit: parseInt(limit),
       offset: parseInt(offset),
@@ -141,7 +157,22 @@ const getAllCashReceipts = async (filters = {}) => {
 
 const getCashReceiptById = async (id) => {
   try {
-    const receipt = await CashReceipt.findByPk(id);
+    const receipt = await CashReceipt.findByPk(id, {
+      include: [
+        {
+          model: User,
+          as: "createdByUser",
+          attributes: ["user_id", "name", "username"],
+          required: false,
+        },
+        {
+          model: BranchInfo,
+          as: "branchInfo",
+          attributes: ["branch_id", "name"],
+          required: false,
+        },
+      ],
+    });
 
     if (!receipt) {
       throw new NotFoundError("Cash Receipt not found");

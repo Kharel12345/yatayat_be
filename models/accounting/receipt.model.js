@@ -1,5 +1,7 @@
 const { DataTypes } = require("sequelize");
 const sequelize = require("../../config/database");
+const User = require("../user.model");
+const BranchInfo = require("../branch.model");
 
 const Receipt = sequelize.define(
   "Receipt",
@@ -94,5 +96,17 @@ const Receipt = sequelize.define(
     underscored: true,
   }
 );
+
+Receipt.belongsTo(User, {
+  foreignKey: "created_by",
+  targetKey: "user_id",
+  as: "createdByUser",
+});
+
+Receipt.belongsTo(BranchInfo, {
+  foreignKey: "branch_id",
+  targetKey: "branch_id",
+  as: "branchInfo",
+});
 
 module.exports = Receipt;

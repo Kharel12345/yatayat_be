@@ -8,6 +8,8 @@ const {
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
 const { assertNotBackDate } = require("../../helpers/date");
 const { Vehicle } = require("../../../models/master");
+const User = require("../../../models/user.model");
+const BranchInfo = require("../../../models/branch.model");
 const CashInvoice = require("../../../models/accounting/cash_invoice.model");
 const AccountingTransactionDetail = require("../../../models/accounting/accounting_transaction_detail.model");
 const IndexInfo = require("../../../models/master/index_info.model");
@@ -297,7 +299,19 @@ const getAllCashInvoices = async (filters = {}) => {
       {
         model: Vehicle,
         as: "vehicle",
-        attributes: ["id", "vehicleNo"],
+        attributes: ["id", "vehicleNo", "ownerName", "address"],
+        required: false,
+      },
+      {
+        model: User,
+        as: "createdByUser",
+        attributes: ["user_id", "name", "username"],
+        required: false,
+      },
+      {
+        model: BranchInfo,
+        as: "branchInfo",
+        attributes: ["branch_id", "name"],
         required: false,
       },
     ];
@@ -330,6 +344,18 @@ const getCashInvoiceById = async (id) => {
         {
           model: Vehicle,
           as: "vehicle",
+        },
+        {
+          model: User,
+          as: "createdByUser",
+          attributes: ["user_id", "name", "username"],
+          required: false,
+        },
+        {
+          model: BranchInfo,
+          as: "branchInfo",
+          attributes: ["branch_id", "name"],
+          required: false,
         },
       ],
     });
@@ -573,7 +599,13 @@ const getCashInvoicesByVehicle = async (vehicleId, filters = {}) => {
         {
           model: Vehicle,
           as: "vehicle",
-          attributes: ["id", "vehicleNo"],
+          attributes: ["id", "vehicleNo", "ownerName"],
+        },
+        {
+          model: User,
+          as: "createdByUser",
+          attributes: ["user_id", "name", "username"],
+          required: false,
         },
       ],
       order: [["created_at", "DESC"]],

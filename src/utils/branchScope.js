@@ -2,7 +2,8 @@ const User = require("../../models/user.model");
 const UserBranchInfo = require("../../models/userbranch.model");
 
 const isAdminUser = (user) =>
-  user?.user_type === "admin" || Number(user?.user_id) === 1;
+  String(user?.user_type || "").toLowerCase() === "admin" ||
+  Number(user?.user_id) === 1;
 
 const getAssignedBranchIds = async (userId) => {
   if (!userId) return [];

@@ -5,6 +5,7 @@ const LedgerInfo = require("../../../models/accounting/ledger.model");
 const AccountingTransactionDetail = require("../../../models/accounting/accounting_transaction_detail.model");
 const User = require("../../../models/user.model");
 const UserBranchInfo = require("../../../models/userbranch.model");
+const BranchInfo = require("../../../models/branch.model");
 
 const REPORT_DAYS = 14;
 const EXPIRY_ALERT_DAYS = 7;
@@ -68,15 +69,35 @@ const emptyReport = (today, seriesStart) => ({
     asOfDate: today,
 });
 
-const getDashboardReport = async (userId) => {
+const resolveEffectiveBranchIds = async (userId, options = {}) => {
+    const { branchId, branchIds: explicitBranchIds } = options;
+    const baseBranchIds = await getBranchScope(userId);
+    if (branchId) {
+        const target = Number(branchId);
+        if (Array.isArray(baseBranchIds) && !baseBranchIds.includes(target)) {
+            return [];
+        }
+        return [target];
+    }
+    if (Array.isArray(explicitBranchIds) && explicitBranchIds.length > 0) {
+        const normalized = explicitBranchIds.map(Number).filter(Number.isFinite);
+        if (Array.isArray(baseBranchIds)) {
+            return normalized.filter((id) => baseBranchIds.includes(id));
+        }
+        return normalized;
+    }
+    return baseBranchIds;
+};
+
+const getDashboardReport = async (userId, options = {}) => {
     const today = formatKathmanduDate(new Date());
     const seriesStart = addDays(today, -(REPORT_DAYS - 1));
     const targetDate = addDays(today, EXPIRY_ALERT_DAYS);
-    const branchIds = await getBranchScope(userId);
+    const branchIds = await resolveEffectiveBranchIds(userId, options);
 
     // Fail closed for non-admin users without an active branch assignment.
     if (Array.isArray(branchIds) && branchIds.length === 0) {
-        return emptyReport(today, seriesStart);
+        return { ...emptyReport(today, seriesStart), branchSummary: [] };
     }
 
     const branchCondition = Array.isArray(branchIds)
@@ -93,7 +114,20 @@ const getDashboardReport = async (userId) => {
 
         const totalActiveVehicles = await Vehicle.count({ where: vehicleWhere });
 
-        const [expiredResult, expiringResult, upcomingVehicles, collectionRows, registrationRows] = await Promise.all([
+        const branchListWhere = { status: 1 };
+        if (Array.isArray(branchIds)) branchListWhere.branch_id = { [Op.in]: branchIds };
+
+        const [
+            expiredResult,
+            expiringResult,
+            upcomingVehicles,
+            collectionRows,
+            registrationRows,
+            allBranches,
+            activeByBranch,
+            expiredByBranch,
+            collectionsByBranch,
+        ] = await Promise.all([
             sequelize.query(
                 `SELECT COUNT(*) AS count FROM (
                     SELECT i.vehicle_id, MAX(i.expiry_date) AS latest_expiry
@@ -118,7 +152,7 @@ const getDashboardReport = async (userId) => {
                 { replacements: { ...replacements, today, targetDate }, type: QueryTypes.SELECT }
             ),
             sequelize.query(
-                `SELECT v.id, v.vehicleNo, v.ownerName, i.expiry_date, i.expire_date_bs
+                `SELECT v.id, v.vehicleNo, v.ownerName, v.branchId AS branch_id, b.name AS branch_name, i.expiry_date, i.expire_date_bs
                  FROM invoices i
                  INNER JOIN (
                     SELECT i2.vehicle_id, MAX(i2.id) AS latest_id
@@ -134,6 +168,7 @@ const getDashboardReport = async (userId) => {
                     GROUP BY i2.vehicle_id
                  ) latest ON latest.latest_id = i.id
                  INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
+                 LEFT JOIN branch_info b ON b.branch_id = v.branchId
                  WHERE i.status = 1 AND i.expiry_date IS NOT NULL
                    AND i.expiry_date >= :today
                    AND i.expiry_date < DATE_ADD(:targetDate, INTERVAL 1 DAY) ${branchCondition}
@@ -170,6 +205,54 @@ const getDashboardReport = async (userId) => {
                  GROUP BY DATE(v.createdAt) ORDER BY DATE(v.createdAt)`,
                 { replacements: { ...replacements, seriesStart, today }, type: QueryTypes.SELECT }
             ),
+            BranchInfo.findAll({
+                where: branchListWhere,
+                attributes: ["branch_id", "name"],
+                order: [["name", "ASC"]],
+                raw: true,
+            }),
+            sequelize.query(
+                `SELECT v.branchId AS branch_id, COUNT(*) AS count
+                 FROM Vehicles v
+                 WHERE v.status = 1 ${branchCondition}
+                 GROUP BY v.branchId`,
+                { replacements, type: QueryTypes.SELECT }
+            ),
+            sequelize.query(
+                `SELECT branch_id, COUNT(*) AS count FROM (
+                    SELECT i.vehicle_id, v.branchId AS branch_id, MAX(i.expiry_date) AS latest_expiry
+                    FROM invoices i
+                    INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
+                    WHERE i.status = 1 AND i.expiry_date IS NOT NULL ${branchCondition}
+                    GROUP BY i.vehicle_id, v.branchId
+                    HAVING MAX(i.expiry_date) < :today
+                 ) expired_branch
+                 GROUP BY branch_id`,
+                { replacements: { ...replacements, today }, type: QueryTypes.SELECT }
+            ),
+            sequelize.query(
+                `SELECT atd.branch_id,
+                        SUM(CASE WHEN lg.ledger_group_name = 'Cash in Hand' THEN atd.debit ELSE 0 END) AS cash,
+                        SUM(CASE WHEN lg.ledger_group_name = 'Bank Account' THEN atd.debit ELSE 0 END) AS bank
+                 FROM accounting_transaction_detail atd
+                 INNER JOIN accounting_ledgerinfo li ON li.id = atd.ledger_id
+                 INNER JOIN accounting_ledgergroup lg ON lg.id = li.master_ledger_group_id
+                 WHERE atd.status = 1 AND atd.debit > 0
+                   AND (
+                     (atd.comes_from = 'SALES ENTRY' AND EXISTS (
+                       SELECT 1 FROM invoices invoice_row
+                       WHERE invoice_row.id = atd.table_id AND invoice_row.status = 1
+                     )) OR
+                     (atd.comes_from = 'CASH RECEIPT' AND EXISTS (
+                       SELECT 1 FROM cash_invoice cash_row
+                       WHERE cash_row.id = atd.table_id AND cash_row.status = 1
+                     ))
+                   )
+                   AND lg.ledger_group_name IN ('Cash in Hand', 'Bank Account')
+                   AND atd.voucher_date_ad = :today ${transactionBranchCondition}
+                 GROUP BY atd.branch_id`,
+                { replacements: { ...replacements, today }, type: QueryTypes.SELECT }
+            ),
         ]);
 
         const collectionsByDate = new Map(collectionRows.map((row) => [row.date, {
@@ -192,6 +275,26 @@ const getDashboardReport = async (userId) => {
         const expiredVehicles = Number(expiredResult[0]?.count || 0);
         const expiringWithin7Days = Number(expiringResult[0]?.count || 0);
 
+        const activeMap = new Map(activeByBranch.map((r) => [Number(r.branch_id), Number(r.count || 0)]));
+        const expiredMap = new Map(expiredByBranch.map((r) => [Number(r.branch_id), Number(r.count || 0)]));
+        const collectionBranchMap = new Map(collectionsByBranch.map((r) => [Number(r.branch_id), {
+            cash: Number(r.cash || 0),
+            bank: Number(r.bank || 0),
+        }]));
+        const branchSummary = allBranches.map((b) => {
+            const id = Number(b.branch_id);
+            const col = collectionBranchMap.get(id) || { cash: 0, bank: 0 };
+            return {
+                branch_id: id,
+                branch_name: b.name || `Branch ${id}`,
+                activeVehicles: activeMap.get(id) || 0,
+                expiredVehicles: expiredMap.get(id) || 0,
+                todayCash: col.cash,
+                todayBank: col.bank,
+                todayTotal: col.cash + col.bank,
+            };
+        });
+
         return {
             schemaVersion: 2,
             totalActiveVehicles,
@@ -202,6 +305,7 @@ const getDashboardReport = async (userId) => {
             totalBankAmount,
             collectionsByDay,
             registrationsByDay,
+            branchSummary,
             alerts: { expiredVehicles, expiringWithin7Days, upcomingVehicles },
             generatedAt: new Date().toISOString(),
             asOfDate: today,
@@ -212,7 +316,7 @@ const getDashboardReport = async (userId) => {
     }
 };
 
-const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 }) => {
+const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10, branchId, branchIds: explicitBranchIds }) => {
     const allowedMetrics = new Set([
         "activeVehicles",
         "expiredVehicles",
@@ -225,7 +329,7 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
     const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
     const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 10));
     const offset = (safePage - 1) * safeLimit;
-    const branchIds = await getBranchScope(userId);
+    const branchIds = await resolveEffectiveBranchIds(userId, { branchId, branchIds: explicitBranchIds });
     if (Array.isArray(branchIds) && branchIds.length === 0) {
         return { rows: [], total: 0, page: safePage, limit: safeLimit };
     }
@@ -235,12 +339,21 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
         if (Array.isArray(branchIds)) where.branchId = { [Op.in]: branchIds };
         const result = await Vehicle.findAndCountAll({
             where,
-            attributes: ["id", "vehicleNo", "ownerName", "contact", "organization", "registrationDate", "membershipNo"],
+            attributes: ["id", "vehicleNo", "ownerName", "contact", "organization", "registrationDate", "membershipNo", "branchId"],
             order: [["vehicleNo", "ASC"]],
             limit: safeLimit,
             offset,
         });
-        return { rows: result.rows, total: result.count, page: safePage, limit: safeLimit };
+        const bIds = [...new Set(result.rows.map((r) => r.branchId).filter((v) => v != null))];
+        const bRows = bIds.length
+            ? await BranchInfo.findAll({ where: { branch_id: { [Op.in]: bIds } }, attributes: ["branch_id", "name"], raw: true })
+            : [];
+        const bMap = new Map(bRows.map((b) => [Number(b.branch_id), b.name]));
+        const rows = result.rows.map((r) => {
+            const plain = typeof r.toJSON === "function" ? r.toJSON() : { ...r };
+            return { ...plain, branch_name: plain.branchId != null ? bMap.get(Number(plain.branchId)) || null : null };
+        });
+        return { rows, total: result.count, page: safePage, limit: safeLimit };
     }
 
     const today = formatKathmanduDate(new Date());
@@ -255,8 +368,8 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
             ? "i.expiry_date < :today"
             : "i.expiry_date >= :today AND i.expiry_date < DATE_ADD(:targetDate, INTERVAL 1 DAY)";
         const rowsSql = `
-            SELECT v.id, v.vehicleNo, v.ownerName, v.contact, i.invoice_number,
-                   i.expiry_date, i.expire_date_bs, bt.billing_title
+            SELECT v.id, v.vehicleNo, v.ownerName, v.contact, v.branchId AS branch_id, b.name AS branch_name,
+                   i.invoice_number, i.expiry_date, i.expire_date_bs, bt.billing_title
             FROM invoices i
             INNER JOIN (
                 SELECT i2.vehicle_id, MAX(i2.id) AS latest_id
@@ -271,6 +384,7 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
                 GROUP BY i2.vehicle_id
             ) latest ON latest.latest_id = i.id
             INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
+            LEFT JOIN branch_info b ON b.branch_id = v.branchId
             LEFT JOIN billing_title_info bt ON bt.billing_title_id = i.billing_title_id
             WHERE i.status = 1 AND i.expiry_date IS NOT NULL AND ${expiryCondition} ${vehicleBranchCondition}`;
         const countRows = await sequelize.query(
@@ -289,6 +403,7 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
         : "AND lg.ledger_group_name IN ('Cash in Hand', 'Bank Account')";
     const rowsSql = `
         SELECT atd.id, atd.voucher_number, atd.voucher_date_ad, atd.voucher_date_bs,
+               atd.branch_id, b.name AS branch_name,
                atd.debit AS amount, lg.ledger_group_name AS paymentType,
                COALESCE(invoice_vehicle.vehicleNo, cash_vehicle.vehicleNo) AS vehicleNo,
                COALESCE(invoice_vehicle.ownerName, cash_vehicle.ownerName) AS ownerName,
@@ -296,6 +411,7 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
         FROM accounting_transaction_detail atd
         INNER JOIN accounting_ledgerinfo li ON li.id = atd.ledger_id
         INNER JOIN accounting_ledgergroup lg ON lg.id = li.master_ledger_group_id
+        LEFT JOIN branch_info b ON b.branch_id = atd.branch_id
         LEFT JOIN invoices invoice_row ON atd.comes_from = 'SALES ENTRY'
             AND invoice_row.id = atd.table_id AND invoice_row.status = 1
         LEFT JOIN Vehicles invoice_vehicle ON invoice_vehicle.id = invoice_row.vehicle_id
@@ -319,8 +435,8 @@ const getDashboardReportDetails = async ({ userId, metric, page = 1, limit = 10 
 
 
 
-const searchDashboardLedgers = async ({ userId, search = "" }) => {
-    const branchIds = await getBranchScope(userId);
+const searchDashboardLedgers = async ({ userId, search = "", branchId, branchIds: explicitBranchIds }) => {
+    const branchIds = await resolveEffectiveBranchIds(userId, { branchId, branchIds: explicitBranchIds });
     if (Array.isArray(branchIds) && branchIds.length === 0) return [];
 
     const query = String(search || "").trim();
@@ -336,8 +452,8 @@ const searchDashboardLedgers = async ({ userId, search = "" }) => {
     });
 };
 
-const getDashboardLedgerDetails = async ({ userId, ledgerId, fromDate, toDate }) => {
-    const branchIds = await getBranchScope(userId);
+const getDashboardLedgerDetails = async ({ userId, ledgerId, fromDate, toDate, branchId, branchIds: explicitBranchIds }) => {
+    const branchIds = await resolveEffectiveBranchIds(userId, { branchId, branchIds: explicitBranchIds });
     if (Array.isArray(branchIds) && branchIds.length === 0) {
         return { ledger: null, rows: [], total: 0, totalDebit: 0, totalCredit: 0 };
     }

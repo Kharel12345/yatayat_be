@@ -1,8 +1,8 @@
 {
   "development": {
     "username": "root",
-    "password": "P@ssw0rd",
-    "database": "yatayat_system",
+    "password": "Admin@admin123",
+    "database": "rayubhakosh",
     "host": "127.0.0.1",
     "dialect": "mysql"
   },

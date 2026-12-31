@@ -1,6 +1,8 @@
 const { DataTypes } = require("sequelize");
 const sequelize = require("../../config/database");
 const { Vehicle } = require("../master");
+const User = require("../user.model");
+const BranchInfo = require("../branch.model");
 
 const CashInvoice = sequelize.define(
   "CashInvoice",
@@ -101,6 +103,18 @@ const CashInvoice = sequelize.define(
 CashInvoice.belongsTo(Vehicle, {
   foreignKey: "vehicle_id",
   as: "vehicle",
+});
+
+CashInvoice.belongsTo(User, {
+  foreignKey: "created_by",
+  targetKey: "user_id",
+  as: "createdByUser",
+});
+
+CashInvoice.belongsTo(BranchInfo, {
+  foreignKey: "branch_id",
+  targetKey: "branch_id",
+  as: "branchInfo",
 });
 
 module.exports = CashInvoice;

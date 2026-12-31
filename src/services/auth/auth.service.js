@@ -89,7 +89,9 @@ const refresh = async (refresh_token) => {
 };
 
 const getUserDetails = async () => {
-  return await User.findAll();
+  return await User.findAll({
+    attributes: { exclude: ['password'] },
+  });
 };
 
 const getUserDetailsById = async (user_id) => {
@@ -166,7 +168,7 @@ const getUserPermission = async (user_id) => {
 const getUserList = async () => {
   return await User.findAll({
     where: { status: 1 },
-    exclude: ['password']
+    attributes: { exclude: ['password'] },
   });
 };
 

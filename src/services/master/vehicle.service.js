@@ -3,6 +3,7 @@ const { Vehicle, Operator, Helper, Driver } = require("../../../models/master");
 const LedgerInfo = require("../../../models/accounting/ledger.model");
 const Nepali_Calendar = require("../../helpers/nepaliCalendar");
 const { Op } = require("sequelize");
+const BranchInfo = require("../../../models/branch.model");
 const { ledgerServices } = require("../accounting");
 const { sequelize } = require("../../../models");
 
@@ -235,16 +236,36 @@ const getVehiclesPaginated = async (page = 1, limit = 10, filters = {}) => {
     order: [[dateField, "DESC"]],
   });
 
+  const branchIds = [
+    ...new Set(data.rows.map((v) => v.branchId).filter((v) => v != null)),
+  ];
+  const branches = branchIds.length
+    ? await BranchInfo.findAll({
+        where: { branch_id: { [Op.in]: branchIds } },
+        attributes: ["branch_id", "name"],
+        raw: true,
+      })
+    : [];
+  const branchMap = new Map(branches.map((b) => [Number(b.branch_id), b]));
+
+  const records = data.rows.map((row) => {
+    const plain = typeof row.toJSON === "function" ? row.toJSON() : { ...row };
+    return {
+      ...plain,
+      branchInfo: plain.branchId != null ? branchMap.get(Number(plain.branchId)) || null : null,
+    };
+  });
+
   return {
     total: data.count,
     page: parseInt(page),
     totalPages: Math.ceil(data.count / limit),
-    records: data.rows,
+    records,
   };
 };
 
 const getVehicleById = async (id) => {
-  return await Vehicle.findOne({
+  const vehicle = await Vehicle.findOne({
     where: { id, status: 1 },
     include: [
       {
@@ -257,6 +278,16 @@ const getVehicleById = async (id) => {
       { model: Driver, as: "drivers", where: { status: 1 }, required: false },
     ],
   });
+  if (!vehicle) return null;
+  if (vehicle.branchId != null) {
+    const branch = await BranchInfo.findOne({
+      where: { branch_id: vehicle.branchId },
+      attributes: ["branch_id", "name"],
+      raw: true,
+    });
+    vehicle.setDataValue("branchInfo", branch || null);
+  }
+  return vehicle;
 };
 
 const updateVehicle = async (id, data) => {

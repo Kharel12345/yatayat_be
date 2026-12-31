@@ -23,6 +23,93 @@ const accounting_transaction_detailModel = require("../../../models/accounting/a
 const AccountingTransactionDetail = require("../../../models/accounting/accounting_transaction_detail.model");
 const LedgerInfo = require("../../../models/accounting/ledger.model");
 const IndexInfo = require("../../../models/master/index_info.model");
+const User = require("../../../models/user.model");
+const BranchInfo = require("../../../models/branch.model");
+
+const enrichInvoicesWithAuditInfo = async (invoiceRows) => {
+  const list = Array.isArray(invoiceRows) ? invoiceRows : [invoiceRows];
+  const ids = [...new Set(list.map((inv) => inv?.id).filter(Boolean))];
+  if (ids.length === 0) return list;
+
+  const txns = await AccountingTransactionDetail.findAll({
+    where: {
+      comes_from: "SALES ENTRY",
+      table_id: { [Op.in]: ids },
+    },
+    attributes: ["table_id", "created_by", "branch_id"],
+    raw: true,
+  });
+
+  const auditByInvoiceId = new Map();
+  for (const txn of txns) {
+    if (!auditByInvoiceId.has(txn.table_id)) {
+      auditByInvoiceId.set(txn.table_id, {
+        created_by: txn.created_by ?? null,
+        branch_id: txn.branch_id ?? null,
+      });
+    } else {
+      const existing = auditByInvoiceId.get(txn.table_id);
+      if (existing.created_by == null && txn.created_by != null) {
+        existing.created_by = txn.created_by;
+      }
+      if (existing.branch_id == null && txn.branch_id != null) {
+        existing.branch_id = txn.branch_id;
+      }
+    }
+  }
+
+  const userIds = [
+    ...new Set(
+      [...auditByInvoiceId.values()]
+        .map((a) => a.created_by)
+        .filter((v) => v != null)
+    ),
+  ];
+  const branchIds = [
+    ...new Set(
+      [...auditByInvoiceId.values()]
+        .map((a) => a.branch_id)
+        .filter((v) => v != null)
+    ),
+  ];
+
+  const [users, branches] = await Promise.all([
+    userIds.length > 0
+      ? User.findAll({
+          where: { user_id: { [Op.in]: userIds } },
+          attributes: ["user_id", "name", "username"],
+          raw: true,
+        })
+      : [],
+    branchIds.length > 0
+      ? BranchInfo.findAll({
+          where: { branch_id: { [Op.in]: branchIds } },
+          attributes: ["branch_id", "name"],
+          raw: true,
+        })
+      : [],
+  ]);
+
+  const userMap = new Map(users.map((u) => [Number(u.user_id), u]));
+  const branchMap = new Map(branches.map((b) => [Number(b.branch_id), b]));
+
+  return list.map((inv) => {
+    if (!inv) return inv;
+    const plain = typeof inv.toJSON === "function" ? inv.toJSON() : { ...inv };
+    const audit = auditByInvoiceId.get(plain.id) || {};
+    const createdBy = plain.created_by ?? audit.created_by ?? null;
+    const branchId = plain.branch_id ?? audit.branch_id ?? null;
+    const createdByUser = createdBy != null ? userMap.get(Number(createdBy)) || null : null;
+    const branchInfo = branchId != null ? branchMap.get(Number(branchId)) || null : null;
+    return {
+      ...plain,
+      created_by: createdBy,
+      branch_id: branchId,
+      createdByUser,
+      branchInfo,
+    };
+  });
+};
 
 //for sms
 const MessageSetting = require("../../../models/master/message_setting.model");
@@ -87,7 +174,7 @@ const createInvoice = async (invoiceData) => {
 
     const netAmount = +(grossAmount - discountAmount).toFixed(2);
 
-    const narration = "test vechole";
+    const narration = `Vehicle ${vehicle.vehicleNo || vehicle_id}`;
 
     const invoice = await Invoice.create(
       {
@@ -247,6 +334,7 @@ const createInvoice = async (invoiceData) => {
           index_code: "transaction_id",
           functional_year_id: functional_year_id,
         },
+        transaction,
       },
     );
 
@@ -257,6 +345,7 @@ const createInvoice = async (invoiceData) => {
           index_code: "receipt_no",
           functional_year_id: functional_year_id,
         },
+        transaction,
       },
     );
 
@@ -313,14 +402,29 @@ const getInvoices = async (filters = {}) => {
       whereClause.vehicle_id = Number(vehicle_id); // ensure numeric
     }
 
-    if (created_by !== undefined) {
-      whereClause.created_by = Number(created_by);
-    }
-
-    if (branch_id !== undefined) {
-      whereClause.branch_id = Number(branch_id);
-    } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
-      whereClause.branch_id = { [Op.in]: branch_ids.map((n) => Number(n)) };
+    if (created_by !== undefined || branch_id !== undefined || (Array.isArray(branch_ids) && branch_ids.length > 0)) {
+      const txnWhere = { comes_from: "SALES ENTRY" };
+      if (created_by !== undefined) {
+        txnWhere.created_by = Number(created_by);
+      }
+      if (branch_id !== undefined) {
+        txnWhere.branch_id = Number(branch_id);
+      } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
+        txnWhere.branch_id = { [Op.in]: branch_ids.map((n) => Number(n)) };
+      }
+      const matchingTxns = await AccountingTransactionDetail.findAll({
+        where: txnWhere,
+        attributes: ["table_id"],
+        group: ["table_id"],
+        raw: true,
+      });
+      const matchingInvoiceIds = matchingTxns
+        .map((t) => t.table_id)
+        .filter((id) => id != null);
+      if (matchingInvoiceIds.length === 0) {
+        return { invoices: [], count: 0 };
+      }
+      whereClause.id = { [Op.in]: matchingInvoiceIds };
     }
 
     if (filters.billing_title_id) {
@@ -362,7 +466,8 @@ const getInvoices = async (filters = {}) => {
       subQuery: false,
     });
 
-    return { invoices, count };
+    const enrichedInvoices = await enrichInvoicesWithAuditInfo(invoices);
+    return { invoices: enrichedInvoices, count };
   } catch (error) {
     throw new DatabaseError("Error fetching invoices", error);
   }
@@ -401,7 +506,8 @@ const getInvoiceById = async (id) => {
       throw new NotFoundError("Invoice not found");
     }
 
-    return invoice;
+    const [enriched] = await enrichInvoicesWithAuditInfo([invoice]);
+    return enriched;
   } catch (error) {
     if (error instanceof NotFoundError) throw error;
     throw new DatabaseError("Error fetching invoice", error);
@@ -755,7 +861,31 @@ const getRenewalReminders = async (days = 7, filters = {}) => {
       order: [["expiry_date", "ASC"]],
     });
 
-    return invoices;
+    const reminderBranchIds = [
+      ...new Set(
+        invoices
+          .map((inv) => inv?.vehicleInfo?.branchId)
+          .filter((v) => v != null)
+      ),
+    ];
+    const branches = reminderBranchIds.length
+      ? await BranchInfo.findAll({
+          where: { branch_id: { [Op.in]: reminderBranchIds } },
+          attributes: ["branch_id", "name"],
+          raw: true,
+        })
+      : [];
+    const branchMap = new Map(branches.map((b) => [Number(b.branch_id), b]));
+
+    return invoices.map((inv) => {
+      const plain = typeof inv.toJSON === "function" ? inv.toJSON() : { ...inv };
+      const bId = plain?.vehicleInfo?.branchId ?? null;
+      return {
+        ...plain,
+        branch_id: bId,
+        branchInfo: bId != null ? branchMap.get(Number(bId)) || null : null,
+      };
+    });
   } catch (error) {
     throw new DatabaseError("Error fetching renewal reminders", error);
   }

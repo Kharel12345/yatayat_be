@@ -56,7 +56,8 @@ const getVehicleExpiryReport = async (toDate, filters = {}) => {
         v.address,
         v.panNo,
         v.membershipNo,
-        bt.billing_title
+        bt.billing_title,
+        b.name AS branch_name
       FROM invoices i
       INNER JOIN (
         SELECT vehicle_id, MAX(expiry_date) AS max_expiry
@@ -68,6 +69,7 @@ const getVehicleExpiryReport = async (toDate, filters = {}) => {
       ) latest ON latest.vehicle_id = i.vehicle_id AND latest.max_expiry = i.expiry_date
       INNER JOIN Vehicles v ON v.id = i.vehicle_id AND v.status = 1
       LEFT JOIN billing_title_info bt ON bt.billing_title_id = i.billing_title_id
+      LEFT JOIN branch_info b ON b.branch_id = v.branchId
       ${whereSql}
       ORDER BY i.expiry_date ASC, v.vehicleNo ASC
       `,
@@ -87,6 +89,7 @@ const getVehicleExpiryReport = async (toDate, filters = {}) => {
       lastRenewDateBS: row.invoice_date_bs || "N/A",
       billingTitle: row.billing_title || "N/A",
       branch_id: row.branch_id ?? null,
+      branchName: row.branch_name || "N/A",
       invoiceNumber: row.invoice_number || "N/A",
       status: row.status,
       rate: row.rate || 0,
