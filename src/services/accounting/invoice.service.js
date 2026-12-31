@@ -437,12 +437,11 @@ const getInvoices = async (filters = {}) => {
       else if (filters.toDate) whereClause.invoice_date_bs = { [Op.lte]: filters.toDate };
     }
 
-    // Search by vehicle number, receipt/invoice number, or billing title
+    // Search by vehicle number, invoice number, or billing title
     if (search && String(search).trim()) {
       const s = `%${String(search).trim()}%`;
       whereClause[Op.or] = [
         { invoice_number: { [Op.like]: s } },
-        { receipt_no: { [Op.like]: s } },
         { '$vehicleInfo.vehicleNo$': { [Op.like]: s } },
         { '$billingInfo.billing_title$': { [Op.like]: s } },
       ];

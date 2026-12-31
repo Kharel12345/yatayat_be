@@ -2,6 +2,7 @@
 // type: 'invoice' | 'cash_invoice' | 'receipt'
 
 const MessageSetting = require("../../../models/master/message_setting.model");
+const logger = require("../../config/winstonLoggerConfig");
 const { renderTemplate } = require("../../utils/renderTemplete");
 
 const sendSMS = async (to, message) => {
@@ -67,9 +68,12 @@ const sendTemplatedSMS = async (to, type, data) => {
   console.log("Data passed:", data);
   console.log("Rendered message:", message);
   console.log("==================================================");
+  logger.error(`Message Sent: ${message}`);
+  const smsres = sendSMS(to, message); // uncomment once API key/format is confirmed
+  logger.error(`Sms response: ${smsres}`);
+  return smsres
 
-  // return sendSMS(to, message); // uncomment once API key/format is confirmed
-  return null; //uncomment
+  // return null; //uncomment
 };
 
 module.exports = { sendSMS, sendTemplatedSMS };

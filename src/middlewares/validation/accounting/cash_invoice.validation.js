@@ -31,8 +31,8 @@ const createCashReceiptSchema = Joi.object({
     }),
     otherwise: Joi.forbidden(),
   }),
-  remarks: Joi.string().max(500).optional(),
-  qrremarks: Joi.string().max(500).optional(),
+  remarks: Joi.string().max(500).allow("", null).optional(),
+  qrRemarks: Joi.string().max(500).allow("", null).optional(),
   branch_id: Joi.number().integer().positive().required().messages({
     "number.base": "Branch ID must be a number",
     "number.integer": "Branch ID must be an integer",
@@ -86,7 +86,8 @@ const updateCashReceiptSchema = Joi.object({
     }),
     otherwise: Joi.number().integer().positive().optional(),
   }),
-  remarks: Joi.string().max(500).optional(),
+  remarks: Joi.string().max(500).allow("", null).optional(),
+  qrRemarks: Joi.string().max(500).allow("", null).optional(),
   branch_id: Joi.number().integer().positive().optional().messages({
     "number.base": "Branch ID must be a number",
     "number.integer": "Branch ID must be an integer",
